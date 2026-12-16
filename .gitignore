@@ -1,0 +1,63 @@
+# Environment files and local credentials at any depth
+.env*
+*.pem
+*.key
+
+# Python environments, bytecode and packaging
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# FastAPI / Uvicorn runtime and local model artifacts
+.fastapi/
+*.log
+*.pid
+/backend/data/
+/backend/uploads/
+/backend/backups/
+/backend/model-cache/
+*.gguf
+
+# SQLite databases, write-ahead logs, shared memory and journals
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
+# Python checks and test reports
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Node.js and Next.js
+node_modules/
+.npm/
+.pnpm-store/
+.next/
+out/
+.turbo/
+.vercel/
+next-env.d.ts
+*.tsbuildinfo
+coverage/
+playwright-report/
+test-results/
+
+# Local editor and operating system files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
