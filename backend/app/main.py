@@ -1,0 +1,181 @@
+import sqlite3
+from collections import deque
+from contextlib import asynccontextmanager
+from time import monotonic
+from uuid import uuid4
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .api import sessions, sources
+from .api.schemas import APIError
+from .config import MAX_FILE_BYTES, Settings
+from .db import migrate
+
+PREFIX = "/api/v1"
+LOGIN = f"{PREFIX}/sessions"
+UPLOAD = f"{PREFIX}/sources/uploads"
+FAQ = f"{PREFIX}/sources/faqs"
+MESSAGES = {
+    400: ("bad_request", "The request could not be read."),
+    404: ("not_found", "Resource not found."),
+    405: ("method_not_allowed", "Method not allowed."),
+    413: ("too_large", "The request exceeds the size limit."),
+    415: ("unsupported_media", "Use the expected request format."),
+    429: ("rate_limited", "Too many sign-in attempts. Try again in a minute."),
+    500: ("internal_error", "The request could not be completed."),
+    503: ("storage_unavailable", "Storage is temporarily unavailable."),
+}
+
+
+def error(status: int, code=None, message=None, field=None) -> JSONResponse:
+    default_code, default_message = MESSAGES.get(status, ("request_error", "Request failed."))
+    headers = {"Cache-Control": "no-store"}
+    if status == 401:
+        headers["WWW-Authenticate"] = "Bearer"
+    if status == 429:
+        headers["Retry-After"] = "60"
+    return JSONResponse(
+        {
+            "error": {
+                "code": code or default_code,
+                "message": message or default_message,
+                "retryable": status in (429, 503),
+                "request_id": uuid4().hex,
+                "field": field,
+            }
+        },
+        status_code=status,
+        headers=headers,
+    )
+
+
+class RequestLimits:
+    """Bound incoming bytes even when the sender omits Content-Length."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+        self.attempts: dict[str, deque[float]] = {}
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http" or scope["method"] != "POST":
+            return await self.app(scope, receive, send)
+        request = Request(scope)
+        path = scope["path"].rstrip("/")
+        if path == LOGIN:
+            now = monotonic()
+            host = request.client.host if request.client else "local"
+            if len(self.attempts) > 1024:
+                self.attempts = {
+                    ip: times for ip, times in self.attempts.items() if times[-1] > now - 60
+                }
+            recent = self.attempts.setdefault(host, deque())
+            while recent and recent[0] <= now - 60:
+                recent.popleft()
+            if len(recent) >= 12:
+                return await error(429)(scope, receive, send)
+            recent.append(now)
+        if path in (LOGIN, FAQ, UPLOAD):
+            media = request.headers.get("content-type", "").partition(";")[0].lower().strip()
+            expected = "multipart/form-data" if path == UPLOAD else "application/json"
+            if media != expected:
+                return await error(415)(scope, receive, send)
+        # Allow room for multipart headers in addition to the exact file limit.
+        remaining = 16_384 if path == LOGIN else MAX_FILE_BYTES + 65_536
+        length = request.headers.get("content-length")
+        if length and (not length.isdecimal() or len(length) > 20):
+            return await error(400)(scope, receive, send)
+        if length and int(length) > remaining:
+            return await error(413)(scope, receive, send)
+
+        async def bounded_receive():
+            nonlocal remaining
+            part = await receive()
+            remaining -= len(part.get("body", b""))
+            if remaining < 0:
+                raise HTTPException(413)
+            return part
+
+        await self.app(scope, bounded_receive, send)
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    config = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        migrate(config.db_path)
+        yield
+
+    app = FastAPI(title="CiteHandoff AI", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.state.settings = config
+    app.add_middleware(RequestLimits)
+
+    @app.middleware("http")
+    async def response_headers(request: Request, call_next):
+        if request.url.path.startswith("/api/") and request.query_params:
+            is_list = request.method == "GET" and request.url.path == f"{PREFIX}/sources"
+            if not is_list or len(request.query_params.multi_items()) != len(request.query_params):
+                return error(422, "invalid_field", "Check the query parameters.")
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path.startswith("/api/"):
+            # The static export contains an HTML 404 page. API errors must always be JSON.
+            if response.status_code == 404 and response.headers.get("content-type", "").startswith(
+                "text/html"
+            ):
+                return error(404)
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(APIError)
+    async def application_error(request: Request, exc: APIError):
+        return error(exc.status, exc.code, exc.message, exc.field)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        first = exc.errors()[0]
+        if first["type"] == "json_invalid":
+            return error(400)
+        field = first["loc"][-1] if first["loc"] else None
+        if field not in {
+            "title",
+            "question",
+            "answer",
+            "expires_at",
+            "file",
+            "source_id",
+            "limit",
+            "cursor",
+            "state",
+            "username",
+            "password",
+        }:
+            field = None
+        return error(422, "invalid_field", "Check the submitted fields.", field)
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        return error(exc.status_code)
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def database_error(request: Request, exc: sqlite3.OperationalError):
+        return error(503)
+
+    @app.exception_handler(Exception)
+    async def unexpected_error(request: Request, exc: Exception):
+        return error(500)
+
+    app.include_router(sessions.router, prefix=PREFIX)
+    app.include_router(sources.router, prefix=PREFIX)
+    if config.web_root.is_dir():
+        app.mount("/", StaticFiles(directory=config.web_root, html=True), name="staff")
+    return app
+
+
+app = create_app()

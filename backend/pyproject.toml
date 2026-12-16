@@ -1,0 +1,29 @@
+[project]
+name = "citehandoff-api"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "argon2-cffi>=25.1",
+    "fastapi>=0.121,<1",
+    "pydantic>=2.12,<3",
+    "pypdf>=6.4",
+    "python-multipart>=0.0.20",
+    "uvicorn>=0.38",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2",
+    "pillow>=11",
+    "playwright>=1.55",
+    "pytest>=8.4",
+    "reportlab>=4.4",
+    "ruff>=0.14",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["../tests"]
+
+[tool.ruff]
+line-length = 100

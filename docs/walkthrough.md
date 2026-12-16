@@ -38,3 +38,47 @@ The [implementation plan](02-plan.md) follows the same Studio support question f
 We will build and test each step before starting the next. The first deployment can run on an existing computer. A free cloud machine can run the same setup when capacity allows. Keeping the database on persistent storage and testing a backup restore lets us move back to the local machine if the cloud instance disappears.
 
 Stage 2 is a design and test plan. The [evidence pack](evidence-pack.md) tracks what was produced at each stage.
+
+## Stage 3 · M1 — Staff access and source review
+
+**16 December 2026**
+
+### What changed and why
+
+An owner needs to check what the system actually read before customers can rely on it. A scanned price sheet may yield no text, and an old guide may have different terms. M1 gives administrators a private place to catch those problems. Every saved version is a draft. Nothing can be published or searched yet.
+
+Staff sign in with a locally created account. FastAPI checks the account, role and session on each protected request. Operators can sign in through the API, but only admins can open the source manager. SQLite stores a password hash and a hash of the session token. The browser keeps the token in memory, so refreshing the page requires signing in again. Signing out revokes the token. Sessions last eight hours, and the server allows 12 sign-in attempts per minute per client address.
+
+The owner can upload a UTF-8 text or Markdown file or a PDF with selectable text, up to 5 MiB. They can also type an FAQ. The server reads the document first, then saves the source, revision and ordered passages together. If a write fails, SQLite undoes the whole save. A new revision keeps the original title and leaves earlier drafts intact. The preview displays plain text, so a tag in a file cannot turn into part of the page.
+
+### One example
+
+Upload a Studio guide with the heading “Support hours” and the sentence “Saturday only.” The preview shows that heading and sentence together. If the owner later adds a holiday exception, they can choose **New revision**, upload the corrected guide and switch between revisions 1 and 2. An image-only scan returns an error and creates no draft.
+
+### How we verified it
+
+All five [M1 tests](../tests/test_sources.py) passed. We ran the migration twice, checked that SQLite rejects a passage with no version, tested roles and expired sessions, and checked passage order across all four inputs. A file exactly 5 MiB passed. One additional byte failed. We also forced a failure while saving passages and verified that no partial rows remained.
+
+In Chromium, the test signed in, uploaded Markdown, checked that HTML tags stayed literal, saved an FAQ, reopened the earlier draft, added a revision and signed out. It also checked the layout at a phone width. The tests used temporary accounts and databases.
+
+### Run M1 locally on Windows
+
+For a fresh checkout, use Python 3.12, uv, Node.js and npm. From the repository root, install the locked dependencies, build the static pages and install the browser used by the tests.
+
+```powershell
+uv sync --project backend --locked
+npm --prefix frontend ci
+npm --prefix frontend run build
+backend\.venv\Scripts\python.exe -m playwright install chromium --only-shell
+backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests/test_sources.py -v
+```
+
+The first admin is created locally. Choose a username in place of `owner` and enter a password of at least 12 characters when prompted. Run the account command once. It also initializes the database.
+
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.cli create-staff owner --role admin
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open [the staff sign-in page](http://127.0.0.1:8000/). FastAPI serves the built pages and API together. The default database is `backend/data/citehandoff.db`. To use a different database, set `CITEHANDOFF_DB` to the same absolute path for both commands. The standalone migration command is `python -m app.cli migrate` inside the backend environment.
