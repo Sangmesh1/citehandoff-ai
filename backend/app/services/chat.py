@@ -9,7 +9,7 @@ from uuid import uuid4
 from ..api.schemas import APIError, ChatInput, ChatReply, Citation
 from ..config import Settings, timestamp
 from ..retrieval import hybrid
-from . import citations, handoffs, leads, models
+from . import citations, handoffs, leads, models, usage
 
 PERSON = re.compile(
     r"\b(?:human|live agent|real person|"
@@ -215,7 +215,8 @@ def respond(db: sqlite3.Connection, config: Settings, data: ChatInput) -> ChatRe
     cached = _replay(db, data, digest, timestamp(config.now()))
     if cached:
         return cached
-    decision = _decide(db, config, data, question)
+    with usage.scope(db, config, conversation_id=data.conversation_id):
+        decision = _decide(db, config, data, question)
     try:
         with db:
             db.execute("BEGIN IMMEDIATE")

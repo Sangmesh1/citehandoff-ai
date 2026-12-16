@@ -1,6 +1,6 @@
 "use client";
 
-import { Inbox, LogOut, MessagesSquare } from "lucide-react";
+import { ChartNoAxesColumn, Inbox, LogOut, MessagesSquare } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -40,6 +40,9 @@ export default function OperatorLayout({ children }: { children: ReactNode }) {
         </Link>
         <Link href="/operator/leads/" prefetch={false} aria-current={path.startsWith("/operator/leads") ? "page" : undefined}>
           <Inbox size={17}/> Lead inbox
+        </Link>
+        <Link href="/operator/dashboard/" prefetch={false} aria-current={path.startsWith("/operator/dashboard") ? "page" : undefined}>
+          <ChartNoAxesColumn size={17}/> Dashboard
         </Link>
       </nav>
       {error && <p role="alert" className="error">{error}</p>}

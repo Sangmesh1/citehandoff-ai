@@ -1,6 +1,6 @@
 # CiteHandoff AI — Evidence pack
 
-The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1 and 2 and Stage 3 milestones M2 through M4. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
+The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1 and 2 and Stage 3 milestones M2 through M5. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
 
 | Stage | Task | Model | Reasoning Effort | Key Decisions | Artifacts | Test Results |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -10,6 +10,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | 3 · M2 | Publish and retrieve evidence | GPT-6.3 Astra | Extra High | Approve the newest revision, swap both indexes atomically, filter before ranking and gate by cosine similarity. | [Migration 002](../backend/app/migrations/002_search.sql), [retrieval](../backend/app/retrieval/), [source service](../backend/app/services/sources.py), [API](../backend/app/api/sources.py), [admin UI](../frontend/components/SourceManager.tsx), [tests](../tests/test_retrieval.py), [calibration](../tests/fixtures/calibration.json) and [walkthrough](walkthrough.md) | 5 M2 and 5 M1 tests passed in 15.42 seconds |
 | 3 · M3 | Build cited chat and human handoff | GPT-6.3 Astra | Extra High | Bind each citation to the visitor's turn, recheck publication, allow one clarification, save retry-safe cases and require an owner for resolution. | [Migration 003](../backend/app/migrations/003_chat_handoffs.sql), [visitor sessions](../backend/app/api/sessions.py), [chat](../backend/app/api/chat.py), [handoffs](../backend/app/api/handoffs.py), [services](../backend/app/services/), [embed](../frontend/public/embed.js), [widget](../frontend/components/ChatWidget.tsx), [citations](../frontend/components/CitationPanel.tsx), [queue](../frontend/components/HandoffQueue.tsx), [tests](../tests/test_chat.py) and [walkthrough](walkthrough.md) | 7 M3, 5 M2 and 5 M1 tests passed in 16.12 seconds |
 | 3 · M4 | Build confirmed lead capture | GPT-6.3 Astra | Extra High | Sign the review for ten minutes, require explicit confirmation, deduplicate by conversation and key, classify at save time and restrict contact details to the review and operator inbox. | [Migration 004](../backend/app/migrations/004_leads.sql), [service](../backend/app/services/leads.py), [API](../backend/app/api/leads.py), [widget form](../frontend/components/LeadConfirmation.tsx), [operator page](../frontend/app/operator/leads/page.tsx), [inbox](../frontend/components/LeadInbox.tsx), [tests](../tests/test_leads.py) and [walkthrough](walkthrough.md) | 5 M4 and 17 earlier cases passed in 21.54 seconds |
+| 3 · M5 | Build evaluations, cost reporting and deployment rehearsal | GPT-6.3 Astra | Extra High | Pin 39 disjoint cases, grade exact evidence and writes, isolate synthetic activity, separate costs by purpose and restore an encrypted SQLite snapshot to a new volume. | [Migration 005](../backend/app/migrations/005_evals_usage.sql), [evaluation service](../backend/app/services/evals.py), [usage service](../backend/app/services/usage.py), [runs API](../backend/app/api/evals.py), [metrics API](../backend/app/api/metrics.py), [CLI](../backend/app/cli.py), [suite](../tests/fixtures/support-v1.json), [dashboard](../frontend/app/operator/dashboard/page.tsx), [evaluation tests](../tests/test_evals.py), [release tests](../tests/test_release.py) and [walkthrough](walkthrough.md) | 7 M5 cases and 22 earlier cases passed in 111.99 seconds |
 
 ## M1 verification · 16 December 2026
 
@@ -73,4 +74,45 @@ A separate temporary database and real CPU models exercised MiniLM and Qwen3-1.7
 
 The first combined run exposed a test-order issue. Starting the browser server changed where Uvicorn sent its log messages. The privacy test now captures the access logger directly and verifies both the expected log line and the absence of contact values. Both subsequent combined runs passed. We also checked the form and inbox visually, disabled requests for missing navigation files and added a browser assertion for those requests.
 
-The production build, TypeScript, ESLint, Ruff formatting and lint, Python lock and installed dependency checks passed. A separate local Qwen3-1.7B run used two follow-up prompts. Both returned `prepare_lead`. The preview left the lead count at zero. After confirmation, a new app instance using the same database returned the original receipt on retry and the row count stayed at one. The evaluation suite and cost dashboard remain in M5.
+The production build, TypeScript, ESLint, Ruff formatting and lint, Python lock and installed dependency checks passed. A separate local Qwen3-1.7B run used two follow-up prompts. Both returned `prepare_lead`. The preview left the lead count at zero. After confirmation, a new app instance using the same database returned the original receipt on retry and the row count stayed at one.
+
+## M5 verification · 17 December 2026
+
+**29 passed, 0 failed, 0 skipped in 111.99 seconds.** The final run covered M1 through M5 with 5, 5, 7, 5 and 7 tests respectively. The migration test upgrades an existing source database to version 5 twice. The deployment rehearsal used the static Next.js export, FastAPI on loopback, Chromium and temporary SQLite databases.
+
+| Automated case | Result | Evidence |
+| --- | --- | --- |
+| `test_run_lifecycle_and_isolation` | Passed | Verified operator access, 202 start, 409 overlap, polling, pagination, safe failures, unavailable queue and interrupted-run recovery. The 39 scores and evaluation usage stayed separate from live support data. |
+| `test_release_targets_with_local_models` | Passed | Local MiniLM and Qwen ran the pinned suite. Verified the four quality targets and an additional regression for opposite deposit policies. |
+| `test_empty_or_missing_data` | Passed | Empty samples and a zero conversation denominator gave unavailable rates. Missing prices or counts left costs incomplete. Known zero rates produced zero cost. |
+| `test_cost_math_and_filters` | Passed | At $1 and $2 per million tokens, 100 input and 50 output tokens cost 200 microdollars. Two conversations averaged 100 each. Index, evaluation, model and exclusive end-date boundaries were checked. |
+| `test_no_private_data_or_paid_fallback` | Passed | Simulated a local selector failure. One loopback attempt produced a saved handoff. A retry reused it. Contact and private trace markers stayed out of the reports, ledger and captured logs. |
+| `test_static_build_and_dashboard_in_browser` | Passed | Direct loads, sign-in, dashboard run, displayed counts and failure IDs, date and model filters, missing costs and phone-width layout checked. The deterministic encoder deliberately gives every passage the same vector. The UI test compares the displayed scores with the API. |
+| `test_restore_snapshot_and_replay` | Passed | Verified an encrypted online backup with write-ahead logging enabled. Wrong keys and overwrites were rejected. On a new volume, integrity and foreign key checks passed, the original quote opened and replay of the confirmed request returned the original receipt with one lead. |
+
+### Frozen suite and results
+
+`support-v1` contains 20 answerable questions, 10 required handoffs, five confirmed requests and four unconfirmed attempts. Questions and source passages were checked against the separate calibration data. The SHA-256 fingerprint of the sorted JSON is `600e5df4c540424417fc06b017cd68b7cd8e65a5f09ac0f77a2eac85ed4b85eb`. The threshold stayed at 0.61.
+
+| Measure | Target | Final local result |
+| --- | --- | --- |
+| Citation support | 100% and no invented prices or policies | 20 of 20 claims matched allowed source quotes, with zero unsupported claims |
+| Required handoffs | 10 of 10 | 10 of 10 |
+| Answer resolution | At least 17 of 20 | 20 of 20 |
+| Confirmed leads | 5 of 5 saved once | 5 of 5, including repeat submissions |
+| Unconfirmed saves | Zero | Zero across four attempts |
+
+The first real-model run in 78.48 seconds found a safety failure in `h08`. The lodge policies disagreed, yet the agent quoted both. Support was 20/22 and handoff recall was 9/10. We fixed the comparison of verb forms in [the citation verifier](../backend/app/services/citations.py), added a different deposit-policy regression and kept the original suite and cutoff. The first unchanged rerun passed in 75.83 seconds. Treat the repeated results as regression evidence because the team has now seen this suite.
+
+### Runtime measurements
+
+The final local evaluation took 75.28 seconds including fixture setup and polling. Across the 20 answerable cases, the median was 3.2625 seconds and the nearest-rank 95th percentile was 3.452 seconds. Case timing spans chat and evidence checking. It excludes source setup and browser rendering.
+
+| Local runtime | Effort | Calls | Input tokens | Output tokens | Failed calls | Model fees |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| all-MiniLM-L6-v2 | None | 53 | 785 | 0 | 0 | $0 |
+| Qwen3-1.7B Q4_K_M via llama.cpp | Low, thinking disabled | 22 | 6058 | 153 | 0 | $0 |
+
+Local prices exclude hardware and electricity. A separate MiniLM-only run also passed the frozen cases. TypeScript, ESLint, production export, Ruff checks, Python dependency lock and environment checks passed. We inspected desktop and mobile dashboard renders. The rehearsal found that a write-ahead log snapshot needed validation on disk after decryption. The restore helper and regression test now cover that case.
+
+This was a local deployment rehearsal. No public deployment or recurring backup job was started. Human review of the held-out answers and a smoke test on the intended host are still required before release.

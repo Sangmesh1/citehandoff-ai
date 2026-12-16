@@ -80,3 +80,44 @@ export type LeadPreview = LeadFields & { preview_token: string };
 export type LeadReceipt = { lead_id: string; status: "saved" };
 export type InboxLead = LeadFields & { lead_id: string; off_hours: boolean; created_at: string };
 export type LeadList = { items: InboxLead[]; next_cursor: string | null };
+
+export type RunStatus = "queued" | "running" | "completed" | "failed";
+export type Run = {
+  run_id: string;
+  suite: string;
+  model: string;
+  status: RunStatus;
+  created_at: string;
+};
+export type Runs = {items: Run[]; next_cursor: string | null};
+export type Evaluation = Pick<Run, "run_id" | "status"> & {
+  error_code: string | null;
+  failures: {case_id: string; code: string}[];
+  metrics: null | {
+    citation_support: {supported: number; claims: number; rate: number | null};
+    handoff_recall: {routed: number; required: number; rate: number | null};
+    answer_resolution: {correct: number; answerable: number; rate: number | null};
+    lead_integrity: {saved_once: number; confirmed: number; unconfirmed_saves: number; rate: number | null};
+  };
+};
+export type UsageReport = {
+  from: string;
+  to: string;
+  conversations: number;
+  handoffs_by_reason: Record<string, number>;
+  leads: number;
+  off_hours_leads: number;
+  usage: {
+    date: string;
+    model: string;
+    calls: number;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    cost_microusd: number | null;
+  }[];
+  chat_cost_microusd: number | null;
+  index_cost_microusd: number | null;
+  eval_cost_microusd: number | null;
+  cost_per_conversation_microusd: number | null;
+  incomplete_calls: number;
+};

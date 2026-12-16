@@ -12,6 +12,7 @@ from urllib.request import urlopen
 import numpy as np
 
 from ..config import BACKEND
+from ..services import usage
 
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 MODEL = f"sentence-transformers/all-MiniLM-L6-v2@{REVISION}"
@@ -79,18 +80,20 @@ def encode(texts: list[str]) -> np.ndarray:
                 "token_type_ids": np.zeros_like(ids),
             }
             hidden = session.run(["last_hidden_state"], inputs)[0]
+            usage.embedding_window(len(window.ids))
             pooled[index] += hidden[0].sum(axis=0)
     return pooled
 
 
 def embeddings(texts: list[str]) -> np.ndarray:
-    matrix = np.asarray(encode(texts), dtype="<f4")
-    if matrix.shape != (len(texts), DIMENSIONS):
-        raise ValueError("Unexpected embedding dimensions.")
-    norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-    if not np.isfinite(norms).all() or (norms == 0).any():
-        raise ValueError("Invalid embedding.")
-    return (matrix / norms).astype("<f4", copy=False)
+    with usage.call("embed", usage.EMBEDDER, "none"):
+        matrix = np.asarray(encode(texts), dtype="<f4")
+        if matrix.shape != (len(texts), DIMENSIONS):
+            raise ValueError("Unexpected embedding dimensions.")
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        if not np.isfinite(norms).all() or (norms == 0).any():
+            raise ValueError("Invalid embedding.")
+        return (matrix / norms).astype("<f4", copy=False)
 
 
 def search(db: sqlite3.Connection, query: np.ndarray, at: str) -> list[tuple[int, float]]:

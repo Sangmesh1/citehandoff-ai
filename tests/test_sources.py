@@ -60,7 +60,7 @@ def test_migrate_twice_and_check_foreign_keys(settings):
     for _ in range(2):
         migrate(settings.db_path)
         with closing(connect(settings.db_path)) as db:
-            assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 5
             assert (
                 db.execute("SELECT title FROM sources WHERE id='original'").fetchone()[
                     0
@@ -87,6 +87,9 @@ def test_migrate_twice_and_check_foreign_keys(settings):
                 "citations",
                 "handoffs",
                 "leads",
+                "eval_runs",
+                "eval_results",
+                "usage_events",
             }
             with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
                 db.execute(

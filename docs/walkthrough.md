@@ -230,3 +230,66 @@ By default the server generates a random signing key on startup. Restarting requ
 The [five M4 tests](../tests/test_leads.py) check consent, key reuse, simultaneous confirmation, privacy and the browser flow. Chromium tried cancelling, editing, a failed database write and a lost response after a successful write. The same request appeared once in the operator inbox. We disabled automatic link prefetching between the two operator pages because it requested missing files in the static export. The browser test checks that navigation succeeds without those errors.
 
 A separate local Qwen3-1.7B run proposed the form twice and created zero leads before confirmation. After one confirmation, a restart and a retry returned the original receipt. The independent evaluation and cost dashboard remain in M5.
+
+## Stage 3 · M5 — Evaluations, costs and deployment rehearsal
+
+**17 December 2026 · Project label supplied by the builder · GPT-6.3 Astra · Extra High**
+
+A support bot can look convincing in a short demo. The operator needs to know which questions it answered correctly, which it should have passed to a person and how much each conversation cost. We also need to know that an old citation and a saved follow-up request still work after restoring the database.
+
+### Run a repeatable check
+
+1. Sign in as an operator, open **Dashboard** and choose **Run evaluation**. The server saves a queued run with the model, confidence cutoff and a fingerprint of the [frozen suite](../tests/fixtures/support-v1.json). The fingerprint detects changes to the questions, sources or expected results. Changing indentation alone has no effect.
+2. A single worker runs the 39 examples. There are 20 answerable questions, 10 that require a person, five confirmed requests including repeat submissions and four attempts without valid confirmation. These examples are separate from the questions used to set the search cutoff.
+3. The worker publishes synthetic material in temporary databases, then uses the same search, citation, chat and lead services as the widget. It opens the cited passages, compares the actual reply with the approved quotes and required facts, checks that a handoff was saved and counts lead writes. The model never grades itself. Only run details, scores, failure codes, timings and usage reach the main database.
+4. The dashboard checks the run until it finishes. A second start while a run is active returns `409`. A restart marks unfinished runs as interrupted. Incomplete runs have no score. When a measure has no examples, the dashboard shows **Unavailable**. Use the run selector to compare attempts and the case IDs to find failures in the frozen file.
+
+**One example.** One guide said the lodge allows pets. Another said the lodge does not allow pets. The first real-model run quoted both statements. The conflict check missed the difference between “allows” and “allow.” It now compares the base forms before deciding whether the statements disagree. A separate regression example checks “accepts deposits” against “does not accept deposits.” The original 39 cases and the 0.61 cutoff stayed unchanged. The repeated scores show the repair on this suite. New independent cases would be needed to measure generalization.
+
+### Read costs without mixing in test traffic
+
+[Migration 005](../backend/app/migrations/005_evals_usage.sql) adds `eval_runs` for run state, `eval_results` for each labeled case and `usage_events` for inference calls. Each call belongs to exactly one conversation, source version or evaluation. A call gets a row when it starts. The final update records token counts, duration, cost and success or failure. Indexing within an evaluation belongs to that run. A replay that reuses a saved answer adds no model call.
+
+The report uses UTC dates. **From** includes the selected day and **To** excludes it. Selecting a model narrows its usage and cost. The number of conversations, handoffs and leads stays the same. A conversation counts once if it has a turn in the window, even if the first message asked for a person.
+
+For example, 100 input tokens at $1 per million and 50 output tokens at $2 per million cost 200 microdollars, or $0.000200. Across two conversations, that is $0.000100 per conversation. The service rounds once per call. Local models have a known price of zero. An unknown token count or rate makes the affected cost unavailable. Electricity and hardware are outside the model cost figure. Prompts, visitor contacts and private reasoning have no fields in the usage table.
+
+### Rehearse locally on Windows
+
+Follow the M1 installation and M2 model setup first. The real-model test uses the local Qwen files described in M3. If `CITEHANDOFF_QWEN_PORT` is set it uses that loopback server. Otherwise the test starts and stops its own offline instance. Set `CITEHANDOFF_LLAMA_SERVER` if the executable is in another directory. The real-model test fails explicitly if its dependencies are missing.
+
+From the repository root, use these commands to rebuild and test the same pages FastAPI serves.
+
+```powershell
+uv sync --project backend --locked
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests -v -s
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.cli migrate
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Use one FastAPI process for the SQLite database and evaluation worker. Package `tests/fixtures/support-v1.json` at its repository-relative path outside `frontend/out/`. The Next.js production build exports a directory for each route. FastAPI checks the API routes first and serves the matching directory's `index.html` for a page visit. Unknown API routes keep their JSON errors. Staff access still requires signing in after a full reload. Open [staff sign-in](http://127.0.0.1:8000/) and choose **Dashboard**. The app uses MiniLM alone unless you enable the local Qwen server as described in M3.
+
+### Back up and restore
+
+The [CLI](../backend/app/cli.py) uses SQLite's online backup to capture committed changes while the app is running. It checks the database and encrypts the snapshot before writing it to disk. Supply a Fernet key in `CITEHANDOFF_BACKUP_KEY` through the server environment. Generate it once and keep it in a secret manager separate from the backups. The following optional command creates a key in memory for a temporary rehearsal only. Run it only for a new test session. Keep the same key available for restoration.
+
+```powershell
+$env:CITEHANDOFF_BACKUP_KEY = .\.venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+From `backend`, choose new paths for each rehearsal. The commands refuse to overwrite files.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.cli backup .\backups\rehearsal.enc
+.\.venv\Scripts\python.exe -m app.cli restore .\backups\rehearsal.enc .\data\rehearsal\restored.db
+```
+
+The restored database contains private operational records. Protect its directory like the live one. In the rehearsal we authenticated the snapshot, checked database integrity and foreign keys, opened the original citation and replayed a confirmed request. The receipt stayed the same and the lead count stayed at one. A separate check caught an issue opening a snapshot made in SQLite's write-ahead logging mode. The restore helper now validates the restored file directly. Wrong keys and existing targets are rejected.
+
+### What the rehearsal proves
+
+The [evaluation tests](../tests/test_evals.py) exercise actual local weights for the quality targets. The [deployment tests](../tests/test_release.py) use a deterministic encoder to check direct page loads, dashboard counts, failure reporting, filters, mobile layout and recovery. The [evidence pack](evidence-pack.md) records the measured results. This was a local rehearsal. Before release, have a person compare the answers with the approved evidence, check the intended host and arrange daily encrypted backups off that host.

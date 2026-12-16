@@ -1,7 +1,8 @@
 import logging
 import sqlite3
 from collections import deque
-from contextlib import asynccontextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager, closing
 from time import monotonic
 from uuid import uuid4
 
@@ -12,10 +13,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .api import chat, handoffs, leads, sessions, sources
+from .api import chat, evals, handoffs, leads, metrics, sessions, sources
 from .api.schemas import APIError
 from .config import MAX_FILE_BYTES, Settings
-from .db import migrate
+from .db import connect, migrate
+from .services import evals as evaluations
 from .services.leads import access_log_filter
 
 PREFIX = "/api/v1"
@@ -27,6 +29,8 @@ CHAT = f"{PREFIX}/chat"
 QUEUE = f"{PREFIX}/handoffs"
 LEADS = f"{PREFIX}/leads"
 PREVIEW = f"{LEADS}/preview"
+RUNS = f"{PREFIX}/evals/runs"
+METRICS = f"{PREFIX}/metrics"
 LIMITS = {LOGIN: 12, VISITORS: 20, CHAT: 60, LEADS: 60, PREVIEW: 60}
 MESSAGES = {
     400: ("bad_request", "The request could not be read."),
@@ -88,7 +92,7 @@ class RequestLimits:
                 return await error(429)(scope, receive, send)
             recent.append(now)
         if (
-            path in (LOGIN, FAQ, UPLOAD, VISITORS, CHAT, LEADS, PREVIEW)
+            path in (LOGIN, FAQ, UPLOAD, VISITORS, CHAT, LEADS, PREVIEW, RUNS)
             or path.startswith(QUEUE + "/")
             or (
                 path.startswith(f"{PREFIX}/sources/versions/")
@@ -125,7 +129,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         migrate(config.db_path)
-        yield
+        with closing(connect(config.db_path)) as db:
+            evaluations.recover(db, config)
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="evaluation") as worker:
+            app.state.eval_worker = worker
+            yield
 
     app = FastAPI(title="CiteHandoff AI", lifespan=lifespan, docs_url=None, redoc_url=None)
     app.state.settings = config
@@ -138,6 +146,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 f"{PREFIX}/sources",
                 QUEUE,
                 LEADS,
+                RUNS,
+                METRICS,
             )
             if not is_list or len(request.query_params.multi_items()) != len(request.query_params):
                 return error(422, "invalid_field", "Check the query parameters.")
@@ -194,6 +204,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "preview_token",
             "confirmed",
             "off_hours",
+            "suite",
+            "model",
+            "from",
+            "to",
         }:
             field = None
         return error(422, "invalid_field", "Check the submitted fields.", field)
@@ -215,8 +229,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat.router, prefix=PREFIX)
     app.include_router(handoffs.router, prefix=PREFIX)
     app.include_router(leads.router, prefix=PREFIX)
+    app.include_router(evals.router, prefix=PREFIX)
+    app.include_router(metrics.router, prefix=PREFIX)
     if config.web_root.is_dir():
-        app.mount("/", StaticFiles(directory=config.web_root, html=True), name="staff")
+        # StaticFiles with html=True resolves each exported directory to its own index.html.
+        # Only page routes are normalized. Unknown API paths must retain JSON errors.
+        app.mount("/", StaticFiles(directory=config.web_root, html=True), name="web")
     return app
 
 

@@ -76,7 +76,18 @@ def terms(text: str) -> set[str]:
 
 def conflicting(question: str, hits: list[Hit]) -> bool:
     """Catch matching statements with opposite polarity or different quantities."""
-    requested = terms(question)
+
+    def base(word: str) -> str:
+        # Negating a present-tense verb removes its third-person ending.
+        if word.endswith("ies") and len(word) > 4:
+            return word[:-3] + "y"
+        if word.endswith(("ches", "shes", "sses", "xes", "zes")):
+            return word[:-2]
+        if len(word) > 3 and not word.endswith("ss"):
+            return word.removesuffix("s")
+        return word
+
+    requested = {base(word) for word in terms(question)}
     seen = {}
     for hit in hits:
         for sentence in re.split(r"(?<=[.!?])\s+|\n", hit.body.casefold()):
@@ -87,7 +98,9 @@ def conflicting(question: str, hits: list[Hit]) -> bool:
             sentence = re.sub(r"\b(?:closed|unavailable|open)\b", "available", sentence)
             sentence = re.sub(r"\b(?:no|not|never|excludes?)\b", "", sentence)
             numbers = tuple(re.findall(r"\d+(?:[.:]\d+)?", sentence))
-            subject = tuple(w for w in re.findall(r"[^\W\d_]+", sentence) if w not in STOP_WORDS)
+            subject = tuple(
+                base(w) for w in re.findall(r"[^\W\d_]+", sentence) if w not in STOP_WORDS
+            )
             if len(subject) < 2 or not requested.intersection(subject):
                 continue
             if subject in seen and seen[subject] != (negative, numbers):

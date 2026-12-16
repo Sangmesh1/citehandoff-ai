@@ -5,6 +5,7 @@ from http.client import HTTPConnection
 from threading import BoundedSemaphore
 
 from ..retrieval.hybrid import THRESHOLD, Hit
+from . import usage
 from .citations import Claim, Rejected, terms
 
 _inference = BoundedSemaphore(1)
@@ -69,6 +70,12 @@ def _complete(instructions: str, data: dict, schema: dict, port: int) -> dict:
             "json_schema": {"name": "selection", "schema": schema},
         },
     }
+    operation = "select_passages" if "passages" in data else "propose_follow_up"
+    with usage.call(operation, usage.SELECTOR, "low") as counts:
+        return _request(payload, port, counts)
+
+
+def _request(payload: dict, port: int, counts: usage.Tokens) -> dict:
     if not _inference.acquire(timeout=5):
         raise TimeoutError("Local selector busy")
     connection = HTTPConnection("127.0.0.1", port, timeout=20)
@@ -82,7 +89,13 @@ def _complete(instructions: str, data: dict, schema: dict, port: int) -> dict:
         response = connection.getresponse()
         if response.status != 200:
             raise RuntimeError("Local selector unavailable")
-        choice = json.loads(response.read(65536))["choices"][0]
+        result = json.loads(response.read(65536))
+        tokens = result.get("usage") or {}
+        for field, name in (("inputs", "prompt_tokens"), ("outputs", "completion_tokens")):
+            value = tokens.get(name)
+            if type(value) is int and 0 <= value < 2**31:
+                setattr(counts, field, value)
+        choice = result["choices"][0]
         if choice["finish_reason"] != "stop" or choice["message"].get("tool_calls"):
             raise Rejected()
         result = json.loads(choice["message"]["content"])

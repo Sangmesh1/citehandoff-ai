@@ -15,6 +15,7 @@ from ..api.schemas import (
 from ..config import Settings, timestamp
 from ..retrieval import vectors
 from ..retrieval.ingest import Document
+from . import usage
 
 
 def save_draft(
@@ -155,7 +156,8 @@ def publish(
     if not passages:
         raise APIError(422, "empty_version", "A draft must contain readable passages.")
     try:
-        matrix = vectors.embeddings([f"{p['section']}\n{p['body']}" for p in passages])
+        with usage.scope(db, config, version_id=version_id):
+            matrix = vectors.embeddings([f"{p['section']}\n{p['body']}" for p in passages])
     except Exception as exc:
         raise APIError(
             503,

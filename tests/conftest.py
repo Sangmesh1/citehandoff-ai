@@ -121,3 +121,17 @@ def page(live_site):
             yield tab
         finally:
             browser.close()
+
+
+@pytest.fixture
+def offline_search(monkeypatch):
+    """Use a deterministic encoder in workflow tests. The release gate uses real weights."""
+    import numpy as np
+    from app.retrieval import vectors
+    from app.services import usage
+
+    def encode(texts):
+        usage.embedding_window(sum(len(t.split()) for t in texts))
+        return np.ones((len(texts), vectors.DIMENSIONS))
+
+    monkeypatch.setattr(vectors, "encode", encode)
