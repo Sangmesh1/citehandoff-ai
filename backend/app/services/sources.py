@@ -1,8 +1,19 @@
 import sqlite3
 from uuid import uuid4
 
-from ..api.schemas import APIError, Filters, Metadata, Preview, SourceList, Version
+from ..api.schemas import (
+    APIError,
+    Filters,
+    Metadata,
+    Preview,
+    Publish,
+    Published,
+    Retired,
+    SourceList,
+    Version,
+)
 from ..config import Settings, timestamp
+from ..retrieval import vectors
 from ..retrieval.ingest import Document
 
 
@@ -98,3 +109,98 @@ def preview(db: sqlite3.Connection, version_id: str) -> Preview:
     return Preview(
         version_id=version_id, state=version["state"], passages=[dict(p) for p in passages]
     )
+
+
+def _candidate(db: sqlite3.Connection, version_id: str, revision: int, at: str) -> str:
+    row = db.execute(
+        """SELECT v.*, (SELECT max(revision) FROM source_versions WHERE source_id=v.source_id) AS latest
+           FROM source_versions v WHERE v.id=?""",
+        (version_id,),
+    ).fetchone()
+    if not row:
+        raise APIError(404, "version_not_found", "Source version not found.")
+    if row["state"] != "draft" or row["revision"] != revision or row["latest"] != revision:
+        raise APIError(409, "stale_revision", "Review and approve the newest draft.")
+    if row["expires_at"] and row["expires_at"] <= at:
+        raise APIError(
+            422, "expired", "This draft has expired. Create a new revision.", "expires_at"
+        )
+    return row["source_id"]
+
+
+def _withdraw(db: sqlite3.Connection, version_id: str) -> None:
+    # Keep the original passages and approval metadata for staff review.
+    db.execute(
+        "DELETE FROM passage_fts WHERE rowid IN (SELECT id FROM passages WHERE version_id=?)",
+        (version_id,),
+    )
+    db.execute(
+        "DELETE FROM passage_vectors WHERE passage_id IN (SELECT id FROM passages WHERE version_id=?)",
+        (version_id,),
+    )
+    db.execute("UPDATE source_versions SET state='retired' WHERE id=?", (version_id,))
+
+
+def publish(
+    db: sqlite3.Connection, config: Settings, author: str, version_id: str, request: Publish
+) -> Published:
+    if not request.approved:
+        raise APIError(422, "approval_required", "Review and approve the draft first.", "approved")
+    _candidate(db, version_id, request.expected_revision, timestamp(config.now()))
+    # Passage content is immutable. Run the expensive model outside the write lock.
+    passages = db.execute(
+        "SELECT id, section, body FROM passages WHERE version_id=? ORDER BY ordinal",
+        (version_id,),
+    ).fetchall()
+    if not passages:
+        raise APIError(422, "empty_version", "A draft must contain readable passages.")
+    try:
+        matrix = vectors.embeddings([f"{p['section']}\n{p['body']}" for p in passages])
+    except Exception as exc:
+        raise APIError(
+            503,
+            "indexing_failed",
+            "Could not build the search index. Check the local model and retry.",
+        ) from exc
+
+    try:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            at = timestamp(config.now())
+            source = _candidate(db, version_id, request.expected_revision, at)
+            previous = db.execute(
+                "SELECT id FROM source_versions WHERE source_id=? AND state='published'", (source,)
+            ).fetchone()
+            if previous:
+                _withdraw(db, previous["id"])
+            db.executemany("INSERT INTO passage_fts(rowid, section, body) VALUES (?,?,?)", passages)
+            db.executemany(
+                """INSERT INTO passage_vectors(passage_id, model, dimensions, embedding)
+                   VALUES (?,?,?,?)""",
+                (
+                    (p["id"], vectors.MODEL, vectors.DIMENSIONS, vector.tobytes())
+                    for p, vector in zip(passages, matrix, strict=True)
+                ),
+            )
+            db.execute(
+                """UPDATE source_versions SET state='published', approved_by=?, published_at=?
+                   WHERE id=?""",
+                (author, at, version_id),
+            )
+    except sqlite3.Error as exc:
+        raise APIError(
+            503, "indexing_failed", "Publication failed. The search index is unchanged."
+        ) from exc
+    return Published(version_id=version_id, indexed=len(passages))
+
+
+def retire(db: sqlite3.Connection, version_id: str) -> Retired:
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT state FROM source_versions WHERE id=?", (version_id,)).fetchone()
+        if not row:
+            raise APIError(404, "version_not_found", "Source version not found.")
+        if row["state"] != "published":
+            raise APIError(409, "not_published", "Only a published version can be retired.")
+        _withdraw(db, version_id)
+    return Retired(version_id=version_id)

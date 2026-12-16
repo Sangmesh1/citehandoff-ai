@@ -2,13 +2,13 @@
 
 import {
   BookOpen, ChevronDown, ChevronRight, CircleHelp, CloudUpload, FileText, Layers,
-  LockKeyhole, LogOut, Plus, X,
+  CheckCircle2, LogOut, Plus, X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { api, describe } from "@/lib/api";
 import { setSession, useSession } from "@/lib/session";
-import type { Draft, Preview, Source, SourceList } from "@/lib/contracts";
+import type { Draft, Preview, Publication, Source, SourceList } from "@/lib/contracts";
 
 function DraftEditor({ parent, onCancel, onSave }: {
   parent: Source | null;
@@ -127,36 +127,103 @@ function DraftEditor({ parent, onCancel, onSave }: {
   );
 }
 
-function DraftPreview({ source, onRevise }: { source: Source; onRevise: () => void }) {
+function displayState(source: Source, now: number) {
+  if (source.state !== "retired" && source.expires_at && Date.parse(source.expires_at) <= now) {
+    return "expired";
+  }
+  return source.state;
+}
+
+function StatusBadge({ source, now }: { source: Source; now: number }) {
+  const status = displayState(source, now);
+  return <span className={`badge ${status}-state`}>{status[0].toUpperCase() + status.slice(1)}</span>;
+}
+
+function SourcePreview({ source, onRevise, canPublish, onChange, refresh }: {
+  source: Source;
+  onRevise: () => void;
+  canPublish: boolean;
+  onChange: (result: Publication) => void;
+  refresh: () => void;
+}) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
+  const [approved, setApproved] = useState(false);
+  const [confirmRetire, setConfirmRetire] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
     api<Preview>(`/sources/versions/${source.version_id}`, { signal: controller.signal })
-      .then(setPreview)
+      .then((data) => {
+        setPreview(data);
+        if (data.state !== source.state) refresh();
+      })
       .catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); });
     return () => controller.abort();
-  }, [source.version_id]);
+  }, [source.version_id, source.state, refresh]);
+
+  async function change(action: "publish" | "retire") {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api<Publication>(`/sources/versions/${source.version_id}/${action}`, {
+        method: "POST",
+        body: JSON.stringify(action === "publish" ? { approved, expected_revision: source.revision } : {}),
+      });
+      onChange(result);
+    } catch (reason) {
+      setError(describe(reason));
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <div className="preview-content">
       <div className="panel-heading">
         <h3>{source.title}</h3>
-        <button className="quiet" onClick={onRevise}><Plus size={16} /> New revision</button>
+        <button className="quiet" onClick={onRevise} disabled={busy}><Plus size={16} /> New revision</button>
       </div>
       <p className="meta">Revision {source.revision}
         {preview && ` · ${preview.passages.length} passage${preview.passages.length === 1 ? "" : "s"}`}
         {source.expires_at && ` · Expires ${new Date(source.expires_at).toLocaleString()}`}
       </p>
-      {error && <p role="alert" className="error">{error}</p>}
-      {!preview && !error && <p role="status">Loading passages…</p>}
+      {!preview && !error && <p aria-live="polite">Loading passages…</p>}
       {preview?.passages.map((passage, index) => (
         <article key={passage.id}>
           <span className="ordinal">{String(index + 1).padStart(2, "0")}</span>
           <div><h4>{passage.section}</h4><p>{passage.body}</p></div>
         </article>
       ))}
+      {error && <p role="alert" className="error">{error}</p>}
+      {preview?.state === source.state && (
+        <div className="review-actions">
+          {source.state === "draft" && (canPublish ? (
+            <>
+              <label>
+                <input type="checkbox" checked={approved} disabled={busy}
+                  onChange={(event) => setApproved(event.target.checked)} />
+                I approve this revision for search.
+              </label>
+              <button className="primary" disabled={!approved || busy} onClick={() => change("publish")}>
+                <CheckCircle2 size={17} /> {busy ? "Indexing…" : "Publish"}
+              </button>
+            </>
+          ) : <p>Only the latest unexpired draft can be published.</p>)}
+          {source.state === "retired" && <p>This revision is kept for review and excluded from search.</p>}
+          {source.state === "published" && (confirmRetire ? (
+            <>
+              <p>Remove this revision from search?</p>
+              <button className="quiet" disabled={busy} onClick={() => setConfirmRetire(false)}>Cancel</button>
+              <button className="retire" disabled={busy} onClick={() => change("retire")}>
+                {busy ? "Retiring…" : "Confirm retirement"}
+              </button>
+            </>
+          ) : <button className="retire" onClick={() => setConfirmRetire(true)}>Retire</button>)}
+        </div>
+      )}
     </div>
   );
 }
@@ -165,13 +232,17 @@ export default function SourceManager() {
   const router = useRouter();
   const staff = useSession();
   const [sources, setSources] = useState<Source[]>([]);
-  const [selected, setSelected] = useState<Source | null>(null);
+  const [selection, select] = useState<string | null>(null);
   const [parent, setParent] = useState<Source | null>(null);
-  const [cursor, setCursor] = useState<string | null>(null);
+  const [pages, setPages] = useState(1);
+  const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const [generation, refresh] = useReducer((count: number) => count + 1, 0);
   const editor = useRef<HTMLDivElement>(null);
+  const selected = sources.find((source) => source.version_id === selection) ?? sources[0];
 
   useEffect(() => {
     if (!staff || staff.role !== "admin") {
@@ -179,33 +250,35 @@ export default function SourceManager() {
       return;
     }
     const controller = new AbortController();
-    api<SourceList>("/sources?state=draft", { signal: controller.signal })
-      .then((page) => {
-        setSources(page.items);
-        setCursor(page.next_cursor);
-        setSelected(page.items[0] ?? null);
-      })
+    async function load() {
+      const items: Source[] = [];
+      let cursor: string | null = null;
+      for (let n = 0; n < pages; n++) {
+        const path: string = cursor ? `/sources?cursor=${encodeURIComponent(cursor)}` : "/sources";
+        const page: SourceList = await api(path, { signal: controller.signal });
+        items.push(...page.items);
+        cursor = page.next_cursor;
+        if (!cursor) break;
+      }
+      if (controller.signal.aborted) return;
+      setError("");
+      setSources(items);
+      setMore(!!cursor);
+      setNow(Date.now());
+    }
+    load()
       .catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [router, staff]);
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [router, staff, pages, generation]);
 
   if (staff?.role !== "admin") return null;
-
-  async function loadMore() {
-    if (!cursor) return;
-    setLoading(true);
-    setError("");
-    try {
-      const page = await api<SourceList>(`/sources?state=draft&cursor=${encodeURIComponent(cursor)}`);
-      setSources((current) => [...current, ...page.items]);
-      setCursor(page.next_cursor);
-    } catch (reason) {
-      setError(describe(reason));
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function signOut() {
     try {
@@ -218,11 +291,27 @@ export default function SourceManager() {
 
   function saved(draft: Source) {
     setParent(null);
-    setSelected(draft);
+    select(draft.version_id);
     setSources((current) => [draft, ...current]);
     setNotice(`Saved “${draft.title}” as a private draft.`);
+    refresh();
   }
 
+  function changed(result: Publication) {
+    setSources((current) => current.map((source) => {
+      if (source.version_id === result.version_id) return { ...source, state: result.state };
+      if (result.state === "published" && source.source_id === selected.source_id && source.state === "published") {
+        return { ...source, state: "retired" };
+      }
+      return source;
+    }));
+    setNotice(result.state === "published"
+      ? `Published “${selected.title}”. Indexed ${result.indexed} passage${result.indexed === 1 ? "" : "s"}.`
+      : `Retired “${selected.title}” from search.`);
+    refresh();
+  }
+
+  const heading = selected?.state === "draft" ? "Draft preview" : "Source preview";
   return (
     <div className="workspace">
       <header>
@@ -231,40 +320,48 @@ export default function SourceManager() {
       </header>
       <main className="dashboard">
         <h1>Sources</h1>
-        <p>Add documents and FAQs, then check the extracted text.</p>
+        <p>Review and publish the documents and FAQs used for search.</p>
         {error && <p role="alert" className="error">{error}</p>}
         <div className="columns">
           <div ref={editor} className="sidebar">
             <DraftEditor key={parent?.version_id || "new"} parent={parent}
               onCancel={() => setParent(null)} onSave={saved} />
-            <section className="panel drafts" aria-label="Saved drafts">
-              <h2><Layers size={18} /> Saved drafts</h2>
-              {!sources.length && <p>{loading ? "Loading drafts…" : "Your drafts will appear here."}</p>}
+            <section className="panel drafts" aria-label="Source library">
+              <h2><Layers size={18} /> Source library</h2>
+              {!sources.length && <p>{loading ? "Loading sources…" : "Your sources will appear here."}</p>}
               {sources.map((source) => (
                 <button key={source.version_id} className="draft"
                   aria-pressed={selected?.version_id === source.version_id}
-                  onClick={() => { setSelected(source); setNotice(""); }}>
-                  <FileText size={18} /><span>{source.title}</span>
-                  <small>Rev {source.revision}</small><ChevronRight size={16} />
+                  onClick={() => { select(source.version_id); setNotice(""); }}>
+                  <FileText size={18} /><span className="source-title">{source.title}</span>
+                  <small>Rev {source.revision}</small>
+                  <StatusBadge source={source} now={now} />
+                  <ChevronRight size={16} />
                 </button>
               ))}
-              {cursor && <button className="quiet more" onClick={loadMore} disabled={loading}>Load more</button>}
+              {more && <button className="quiet more" disabled={loading}
+                onClick={() => { setLoading(true); setPages((count) => count + 1); }}>Load more</button>}
             </section>
           </div>
-          <section className="panel preview" aria-label="Draft preview">
+          <section className="panel preview" aria-label={heading}>
             <div className="panel-heading">
-              <h2><BookOpen size={19} /> Draft preview</h2>
-              <span className="badge"><LockKeyhole size={13} /> Private</span>
+              <h2><BookOpen size={19} /> {heading}</h2>
+              {selected && <StatusBadge source={selected} now={now} />}
             </div>
             {notice && <p className="notice" role="status">{notice}</p>}
-            {selected ? <DraftPreview key={selected.version_id} source={selected} onRevise={() => {
-              setParent(selected);
-              editor.current?.scrollIntoView({ block: "start" });
-            }} /> : (
+            {selected ? <SourcePreview key={selected.version_id + selected.state} source={selected}
+              onChange={changed} refresh={refresh}
+              canPublish={displayState(selected, now) === "draft" && !sources.some(
+                (s) => s.source_id === selected.source_id && s.revision > selected.revision
+              )}
+              onRevise={() => {
+                setParent(selected);
+                editor.current?.scrollIntoView({ block: "start" });
+              }} /> : (
               <div className="placeholder">
                 <div><FileText size={40} strokeWidth={1.5} /></div>
-                <h3>{loading ? "Loading…" : "No draft selected"}</h3>
-                <p>Save a source or choose a draft to review its text and section order.</p>
+                <h3>{loading ? "Loading…" : "No source selected"}</h3>
+                <p>Save a source or choose a revision to review its text and section order.</p>
               </div>
             )}
           </section>

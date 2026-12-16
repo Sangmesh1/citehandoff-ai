@@ -1,4 +1,4 @@
-"""Run from backend with python -m app.cli migrate or create-staff."""
+"""Local schema, staff and search setup."""
 
 import argparse
 import sqlite3
@@ -14,10 +14,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Manage the CiteHandoff staff database.")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("migrate")
+    commands.add_parser("prepare-search")
     provision = commands.add_parser("create-staff")
     provision.add_argument("username")
     provision.add_argument("--role", choices=["admin", "operator"], required=True)
     args = parser.parse_args()
+    if args.command == "prepare-search":
+        from .retrieval.vectors import prepare_model
+
+        prepare_model()
+        print("MiniLM files verified. Search can run offline.")
+        return
     path = Settings().db_path
     migrate(path)
     if args.command == "migrate":

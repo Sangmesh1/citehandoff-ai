@@ -79,7 +79,10 @@ class RequestLimits:
             if len(recent) >= 12:
                 return await error(429)(scope, receive, send)
             recent.append(now)
-        if path in (LOGIN, FAQ, UPLOAD):
+        if path in (LOGIN, FAQ, UPLOAD) or (
+            path.startswith(f"{PREFIX}/sources/versions/")
+            and path.endswith(("/publish", "/retire"))
+        ):
             media = request.headers.get("content-type", "").partition(";")[0].lower().strip()
             expected = "multipart/form-data" if path == UPLOAD else "application/json"
             if media != expected:
@@ -150,6 +153,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "expires_at",
             "file",
             "source_id",
+            "expected_revision",
+            "approved",
             "limit",
             "cursor",
             "state",

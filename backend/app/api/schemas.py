@@ -1,7 +1,15 @@
 from typing import Annotated, Literal
 
 from fastapi import UploadFile
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StringConstraints,
+    field_validator,
+)
 
 Role = Literal["admin", "operator"]
 State = Literal["draft", "published", "retired"]
@@ -51,6 +59,22 @@ class Upload(Metadata):
 class FAQ(Metadata):
     question: Text
     answer: Text
+
+
+class Publish(Input):
+    approved: StrictBool
+    expected_revision: int = Field(strict=True, ge=1)
+
+
+class Published(BaseModel):
+    version_id: str
+    state: Literal["published"] = "published"
+    indexed: int
+
+
+class Retired(BaseModel):
+    version_id: str
+    state: Literal["retired"] = "retired"
 
 
 class Filters(Input):

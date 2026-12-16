@@ -4,7 +4,7 @@ from io import BytesIO
 
 import pytest
 from app.config import MAX_FILE_BYTES
-from app.db import connect, migrate
+from app.db import MIGRATIONS, connect, migrate
 from PIL import Image
 from playwright.sync_api import expect
 from reportlab.lib.utils import ImageReader
@@ -49,17 +49,39 @@ def check_error(response, status):
 
 
 def test_migrate_twice_and_check_foreign_keys(settings):
+    # Start from an existing M1 database with data, then repeat the full upgrade.
+    with closing(connect(settings.db_path)) as db:
+        db.executescript(MIGRATIONS[0].read_text(encoding="utf-8"))
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+        with db:
+            db.execute(
+                "INSERT INTO sources VALUES ('original','First guide','2026-01-01T00:00:00Z')"
+            )
     for _ in range(2):
         migrate(settings.db_path)
         with closing(connect(settings.db_path)) as db:
-            assert db.execute("PRAGMA user_version").fetchone()[0] == 1
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+            assert (
+                db.execute("SELECT title FROM sources WHERE id='original'").fetchone()[
+                    0
+                ]
+                == "First guide"
+            )
             assert db.execute("PRAGMA foreign_keys").fetchone()[0] == 1
             assert {
                 row[0]
                 for row in db.execute(
-                    "SELECT name FROM sqlite_master WHERE type='table'"
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'passage_fts_*'"
                 )
-            } == {"staff", "staff_sessions", "sources", "source_versions", "passages"}
+            } == {
+                "staff",
+                "staff_sessions",
+                "sources",
+                "source_versions",
+                "passages",
+                "passage_fts",
+                "passage_vectors",
+            }
             with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY"):
                 db.execute(
                     "INSERT INTO passages(version_id,ordinal,section,body) VALUES ('absent',1,'a','b')"

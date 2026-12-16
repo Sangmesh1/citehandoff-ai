@@ -1,0 +1,65 @@
+{
+  "version": "minilm-support-v1",
+  "threshold": 0.61,
+  "model": "sentence-transformers/all-MiniLM-L6-v2@1110a243fdf4706b3f48f1d95db1a4f5529b4d41",
+  "passages": [
+    [
+      "Studio hours",
+      "Studio includes Saturday support from 9 am until noon."
+    ],
+    [
+      "Invoices",
+      "Download invoices in the billing tab under account settings."
+    ],
+    [
+      "Returns",
+      "Return unopened items within 14 days for a refund."
+    ],
+    [
+      "Onboarding",
+      "New customers get a 30-minute setup call."
+    ]
+  ],
+  "cases": [
+    [
+      "What are the Saturday support hours for Studio?",
+      0
+    ],
+    [
+      "Where do I download an invoice?",
+      1
+    ],
+    [
+      "How long do I have to return unopened items?",
+      2
+    ],
+    [
+      "Is a setup call included for a new customer?",
+      3
+    ],
+    [
+      "Can I download my password?",
+      null
+    ],
+    [
+      "Is gift wrapping available?",
+      null
+    ],
+    [
+      "Do you support international shipping?",
+      null
+    ],
+    [
+      "Can I pay an invoice by check?",
+      null
+    ],
+    [
+      "What is your monthly subscription price?",
+      null
+    ],
+    [
+      "Can I call to cancel my account?",
+      null
+    ]
+  ]
+}

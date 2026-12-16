@@ -5,8 +5,19 @@ from fastapi import APIRouter, Form, Query
 from ..auth import Admin
 from ..db import Config, Database
 from ..retrieval.ingest import extract, extract_faq
-from ..services.sources import list_sources, preview, save_draft
-from .schemas import FAQ, Filters, Preview, SourceList, Upload, Version
+from ..services.sources import list_sources, preview, publish, retire, save_draft
+from .schemas import (
+    FAQ,
+    Filters,
+    Input,
+    Preview,
+    Publish,
+    Published,
+    Retired,
+    SourceList,
+    Upload,
+    Version,
+)
 
 router = APIRouter(prefix="/sources", tags=["Sources"])
 
@@ -34,3 +45,15 @@ def sources(staff: Admin, db: Database, filters: Annotated[Filters, Query()]) ->
 @router.get("/versions/{id}")
 def version(id: str, staff: Admin, db: Database) -> Preview:
     return preview(db, id)
+
+
+@router.post("/versions/{id}/publish")
+def publish_version(
+    id: str, staff: Admin, db: Database, config: Config, data: Publish
+) -> Published:
+    return publish(db, config, staff.id, id, data)
+
+
+@router.post("/versions/{id}/retire")
+def retire_version(id: str, staff: Admin, db: Database, data: Input) -> Retired:
+    return retire(db, id)

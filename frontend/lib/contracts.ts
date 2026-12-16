@@ -11,11 +11,19 @@ export type Draft = {
   state: "draft";
 };
 
-export type Source = Draft & { title: string; expires_at: string | null };
+export type SourceState = "draft" | "published" | "retired";
+export type Source = Omit<Draft, "state"> & {
+  title: string;
+  expires_at: string | null;
+  state: SourceState;
+};
+export type Publication =
+  | { version_id: string; state: "published"; indexed: number }
+  | { version_id: string; state: "retired" };
 export type SourceList = { items: Source[]; next_cursor: string | null };
 export type Preview = {
   version_id: string;
-  state: "draft";
+  state: SourceState;
   passages: { id: number; section: string; body: string }[];
 };
 

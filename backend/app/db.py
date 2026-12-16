@@ -8,7 +8,9 @@ from fastapi import Depends, Request
 
 from .config import Settings
 
-MIGRATION = Path(__file__).with_name("migrations") / "001_sources.sql"
+MIGRATIONS = tuple(
+    Path(__file__).with_name("migrations") / name for name in ("001_sources.sql", "002_search.sql")
+)
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -23,10 +25,10 @@ def migrate(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(connect(path)) as db:
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version == 0:
-            db.executescript(MIGRATION.read_text(encoding="utf-8"))
-        elif version != 1:
+        if not 0 <= version <= len(MIGRATIONS):
             raise RuntimeError("This database requires a different version of CiteHandoff.")
+        for migration in MIGRATIONS[version:]:
+            db.executescript(migration.read_text(encoding="utf-8"))
 
 
 def settings(request: Request) -> Settings:

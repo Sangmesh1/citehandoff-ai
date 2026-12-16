@@ -82,3 +82,41 @@ Set-Location backend
 ```
 
 Open [the staff sign-in page](http://127.0.0.1:8000/). FastAPI serves the built pages and API together. The default database is `backend/data/citehandoff.db`. To use a different database, set `CITEHANDOFF_DB` to the same absolute path for both commands. The standalone migration command is `python -m app.cli migrate` inside the backend environment.
+
+## Stage 3 · M2 — Publish and retrieve evidence
+
+**16 December 2026 · Project label supplied by the builder · GPT-6.3 Astra · Extra High**
+
+### How a draft becomes searchable
+
+An outdated guide can give a customer the wrong hours even when the search finds the right words. The **Source library** now shows each revision and its status. An admin reviews the extracted text, checks the approval box and selects **Publish**. Only the latest unexpired draft can replace a live version. The badges update after a change, when the tab regains focus and every 30 seconds.
+
+The server prepares the new search data before it locks the database. Then it checks again that the revision is current and unexpired. It retires the old revision, replaces both indexes and records who approved the new one in one SQLite transaction. If anything fails, the previous version stays searchable. **Retire** removes a version from both indexes while preserving the passages for staff review.
+
+### Why there are two searches
+
+Suppose the Studio guide changes from “weekday support” to “Saturday coverage.” Until the owner approves the replacement, search can use only the old guide. After publication, BM25 can match a specific plan code, while the local MiniLM model can match “help on the weekend” to “Saturday coverage.”
+
+Both searches exclude drafts, retired versions and expired content before taking their best ten matches. Each list gives a passage points equal to `1 / (60 + rank)`, with rank starting at one. A passage found by both searches gets both contributions and appears once. We keep the five highest totals, breaking ties by passage ID.
+
+The order tells us what to inspect first. To decide whether to proceed to verification, we use the strongest cosine similarity among the retained passages. The initial cutoff is **0.61**. Missing evidence, a missing cutoff, an explicit conflict, stale evidence or incomplete coverage stops the result. The price check is conservative and may stop on different prices for different plans. Passing this check only makes a passage a candidate for later verification. M2 does not generate answers.
+
+### Setup and verification
+
+For a fresh checkout, follow the M1 installation steps above. To upgrade an M1 checkout on Windows, run these commands from the repository root before restarting FastAPI.
+
+```powershell
+uv sync --project backend --locked
+npm --prefix frontend run build
+backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests/test_sources.py tests/test_retrieval.py -v
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.cli prepare-search
+.\.venv\Scripts\python.exe -m app.cli migrate
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+The setup command downloads the pinned MiniLM model and tokenizer once and verifies their checksums. The files stay in `backend/model-cache/` outside Git. Publication and retrieval run locally on CPU. Migration 002 preserves existing sources and adds the keyword and vector indexes.
+
+The combined tests use fixed vectors so they can run offline. We simulated a missing model, a failure halfway through a swap and a newer draft arriving during indexing. We also used Chromium to check the approval and retirement controls. A separate run with real MiniLM weights confirmed that an invoice question found the invoice section and that retirement removed it from search.
+
+The [calibration fixture](../tests/fixtures/calibration.json) uses four passages and ten labeled questions. The highest score without a supporting passage was 0.510 and the lowest score with support was 0.704. We rounded their midpoint to 0.61. The 0.75 value in the boundary test is a separate test input. These examples helped set the cutoff. A separate evaluation is still needed before release.
