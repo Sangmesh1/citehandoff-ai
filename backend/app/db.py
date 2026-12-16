@@ -10,7 +10,7 @@ from .config import Settings
 
 MIGRATIONS = tuple(
     Path(__file__).with_name("migrations") / name
-    for name in ("001_sources.sql", "002_search.sql", "003_chat_handoffs.sql")
+    for name in ("001_sources.sql", "002_search.sql", "003_chat_handoffs.sql", "004_leads.sql")
 )
 
 

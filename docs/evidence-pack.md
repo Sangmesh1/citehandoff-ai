@@ -1,6 +1,6 @@
 # CiteHandoff AI — Evidence pack
 
-The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1 and 2 and Stage 3 milestones M2 and M3. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection.
+The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1 and 2 and Stage 3 milestones M2 through M4. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
 
 | Stage | Task | Model | Reasoning Effort | Key Decisions | Artifacts | Test Results |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -9,6 +9,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | 3 · M1 | Build staff access and source management | Codex (GPT-6) | Not reported | Admin-only drafts, hashed credentials and tokens, atomic revisions, plain-text previews and a 5 MiB upload limit. | [FastAPI backend](../backend/), [migration 001](../backend/app/migrations/001_sources.sql), [Next.js frontend](../frontend/), [fixtures](../tests/conftest.py), [tests](../tests/test_sources.py), [walkthrough](walkthrough.md) and this log | 5 passed in 5.35 seconds, including Chromium |
 | 3 · M2 | Publish and retrieve evidence | GPT-6.3 Astra | Extra High | Approve the newest revision, swap both indexes atomically, filter before ranking and gate by cosine similarity. | [Migration 002](../backend/app/migrations/002_search.sql), [retrieval](../backend/app/retrieval/), [source service](../backend/app/services/sources.py), [API](../backend/app/api/sources.py), [admin UI](../frontend/components/SourceManager.tsx), [tests](../tests/test_retrieval.py), [calibration](../tests/fixtures/calibration.json) and [walkthrough](walkthrough.md) | 5 M2 and 5 M1 tests passed in 15.42 seconds |
 | 3 · M3 | Build cited chat and human handoff | GPT-6.3 Astra | Extra High | Bind each citation to the visitor's turn, recheck publication, allow one clarification, save retry-safe cases and require an owner for resolution. | [Migration 003](../backend/app/migrations/003_chat_handoffs.sql), [visitor sessions](../backend/app/api/sessions.py), [chat](../backend/app/api/chat.py), [handoffs](../backend/app/api/handoffs.py), [services](../backend/app/services/), [embed](../frontend/public/embed.js), [widget](../frontend/components/ChatWidget.tsx), [citations](../frontend/components/CitationPanel.tsx), [queue](../frontend/components/HandoffQueue.tsx), [tests](../tests/test_chat.py) and [walkthrough](walkthrough.md) | 7 M3, 5 M2 and 5 M1 tests passed in 16.12 seconds |
+| 3 · M4 | Build confirmed lead capture | GPT-6.3 Astra | Extra High | Sign the review for ten minutes, require explicit confirmation, deduplicate by conversation and key, classify at save time and restrict contact details to the review and operator inbox. | [Migration 004](../backend/app/migrations/004_leads.sql), [service](../backend/app/services/leads.py), [API](../backend/app/api/leads.py), [widget form](../frontend/components/LeadConfirmation.tsx), [operator page](../frontend/app/operator/leads/page.tsx), [inbox](../frontend/components/LeadInbox.tsx), [tests](../tests/test_leads.py) and [walkthrough](walkthrough.md) | 5 M4 and 17 earlier cases passed in 21.54 seconds |
 
 ## M1 verification · 16 December 2026
 
@@ -56,4 +57,20 @@ Separately, real CPU inference produced normalized 384-dimensional vectors. On `
 
 The browser exposed a timing issue with typing before React was ready. The widget now waits to enable the input. Both complete runs after the fix passed in 17.05 and 16.12 seconds. The production build, TypeScript, ESLint, Ruff, Python lock and installed dependency checks passed.
 
-A separate temporary database and real CPU models exercised MiniLM and Qwen3-1.7B Q4_K_M through llama.cpp on loopback. The invoice and Studio Saturday questions each returned an exact quote with a readable citation. A direct request saved a case and SQLite reported no foreign key violations. This small integration check does not establish the M5 release targets. Lead capture and the evaluation and cost dashboard remain in M4 and M5.
+A separate temporary database and real CPU models exercised MiniLM and Qwen3-1.7B Q4_K_M through llama.cpp on loopback. The invoice and Studio Saturday questions each returned an exact quote with a readable citation. A direct request saved a case and SQLite reported no foreign key violations. This small integration check does not establish the M5 release targets.
+
+## M4 verification · 17 December 2026
+
+**22 passed, 0 failed, 0 skipped in 21.54 seconds.** The final run covered five M1, five M2, seven M3 and five M4 cases. The migration test preserved the original source and reached schema version 4 with foreign keys enabled after both upgrades. Tests used temporary SQLite databases, a controlled clock and the exported Next.js pages in Chromium.
+
+| Automated case | Result | Evidence |
+| --- | --- | --- |
+| `test_preview_has_no_side_effect` | Passed | A simulated model could only suggest the form. A proposed save was rejected. Review wrote zero leads. Invalid contacts, missing or false consent, edits, switched keys, a forged signature, a different conversation and the ten-minute expiry all blocked saving. |
+| `test_key_replay_and_conflict` | Passed | A missing key gave 400. A database failure gave 503 without a receipt. A confirmed save gave 201. A retry after preview expiry gave 200 and the same ID. Changed details gave 409. Separate conversations could reuse the same key. |
+| `test_concurrent_confirmations` | Passed | Two simultaneous confirmations returned 201 and 200 with the same receipt. SQLite held one row and reported no foreign key violations. |
+| `test_off_hours_and_privacy` | Passed | The 16:59:59 and 17:00 saves in Asia/Kolkata fell on opposite sides of closing. Operator permissions, filters, pagination, redacted chat history, evaluation example fields and access logs were checked. |
+| `test_confirmation_in_browser` | Passed | Cancelling left the inbox empty. Editing required a new review. A forced write failure and a lost receipt both showed retry. Three attempts used the same key and payload. One request appeared in the inbox. Navigation, filters, mobile width and sign-out passed. |
+
+The first combined run exposed a test-order issue. Starting the browser server changed where Uvicorn sent its log messages. The privacy test now captures the access logger directly and verifies both the expected log line and the absence of contact values. Both subsequent combined runs passed. We also checked the form and inbox visually, disabled requests for missing navigation files and added a browser assertion for those requests.
+
+The production build, TypeScript, ESLint, Ruff formatting and lint, Python lock and installed dependency checks passed. A separate local Qwen3-1.7B run used two follow-up prompts. Both returned `prepare_lead`. The preview left the lead count at zero. After confirmation, a new app instance using the same database returned the original receipt on retry and the row count stayed at one. The evaluation suite and cost dashboard remain in M5.

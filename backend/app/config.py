@@ -1,12 +1,50 @@
+import json
 import os
+import re
+import secrets
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 BACKEND = Path(__file__).resolve().parents[1]
 MAX_FILE_BYTES = 5 * 1024 * 1024
+WEEK = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+WeeklyHours = dict[str, tuple[tuple[int, int], ...]]
+
+
+def business_hours() -> WeeklyHours:
+    raw = os.getenv("CITEHANDOFF_BUSINESS_HOURS")
+    schedule = json.loads(raw) if raw is not None else {day: ["09:00-17:00"] for day in WEEK[:5]}
+    if not isinstance(schedule, dict) or schedule.keys() - set(WEEK):
+        raise ValueError("Use weekday keys mon through sun for business hours.")
+    hours = {}
+    for day, ranges in schedule.items():
+        if not isinstance(ranges, list):
+            raise TypeError("Each day needs a list of opening intervals.")
+        intervals = []
+        for interval in ranges:
+            if not isinstance(interval, str) or not re.fullmatch(
+                r"(?:[01]\d|2[0-3]):[0-5]\d-(?:(?:[01]\d|2[0-3]):[0-5]\d|24:00)", interval
+            ):
+                raise ValueError("Use 24-hour intervals such as 09:00-17:00.")
+            start, end = (int(t[:2]) * 60 + int(t[3:]) for t in interval.split("-"))
+            if start >= end:
+                raise ValueError("Split overnight hours at midnight.")
+            intervals.append((start, end))
+        hours[day] = tuple(intervals)
+    return hours
+
+
+def preview_secret() -> bytes:
+    secret = os.getenv("CITEHANDOFF_PREVIEW_SECRET")
+    if secret is None:
+        return secrets.token_bytes(32)
+    if len(secret.encode()) < 32:
+        raise ValueError("CITEHANDOFF_PREVIEW_SECRET must be at least 32 bytes.")
+    return secret.encode()
 
 
 def utcnow() -> datetime:
@@ -46,6 +84,11 @@ class Settings:
     web_root: Path = BACKEND.parent / "frontend/out"
     session_lifetime: timedelta = timedelta(hours=8)
     visitor_lifetime: timedelta = timedelta(hours=1)
+    business_timezone: ZoneInfo = field(
+        default_factory=lambda: ZoneInfo(os.getenv("CITEHANDOFF_BUSINESS_TIMEZONE", "UTC"))
+    )
+    business_hours: WeeklyHours = field(default_factory=business_hours)
+    preview_secret: bytes = field(default_factory=preview_secret, repr=False)
     widget_origins: tuple[str, ...] = field(default_factory=widget_origins)
     # The optional llama.cpp selector is loopback-only.
     chat_model_port: int | None = field(

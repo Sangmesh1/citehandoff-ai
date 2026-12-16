@@ -5,7 +5,7 @@ import sys
 import threading
 import time
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -52,7 +52,7 @@ def client(settings):
 
 
 @pytest.fixture
-def sign_in(client, password):
+def sign_in(client, password, settings):
     def authenticate(username="admin"):
         response = client.post(
             "/api/v1/sessions", json={"username": username, "password": password}
@@ -60,7 +60,9 @@ def sign_in(client, password):
         assert response.status_code == 201, response.text
         session = response.json()
         assert session["role"] == username
-        assert session["expires_at"] == "2026-12-16T18:00:00.000000Z"
+        assert datetime.fromisoformat(
+            session["expires_at"]
+        ) == settings.now() + timedelta(hours=8)
         return {"Authorization": f"Bearer {session['token']}"}
 
     return authenticate

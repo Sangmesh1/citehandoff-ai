@@ -1,11 +1,10 @@
 "use client";
 
-import { BookOpen, Check, ChevronRight, Inbox, LogOut, MessagesSquare, RefreshCw, UserCheck } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { BookOpen, Check, ChevronRight, Inbox, MessagesSquare, RefreshCw, UserCheck } from "lucide-react";
 import { useEffect, useReducer, useState, type FormEvent } from "react";
 import { api, describe } from "@/lib/api";
 import type { CaseDetail, CaseList, Status } from "@/lib/contracts";
-import { setSession, useSession } from "@/lib/session";
+import { useSession } from "@/lib/session";
 
 const states = {open:"Open", in_progress:"In progress", resolved:"Resolved"};
 const reasons: Record<string,string> = {
@@ -99,7 +98,6 @@ function CaseReview({id, operator, refresh, changed}: {
 
 export default function HandoffQueue() {
   const staff = useSession();
-  const router = useRouter();
   const [status, setStatus] = useState<Status>("open");
   const [list, setList] = useState<CaseList | null>(null);
   const [pages, setPages] = useState(1);
@@ -108,10 +106,7 @@ export default function HandoffQueue() {
   const [revision, refresh] = useReducer((v: number) => v+1, 0);
 
   useEffect(() => {
-    if (staff?.role !== "operator") {
-      router.replace("/");
-      return;
-    }
+    if (staff?.role !== "operator") return;
     const controller = new AbortController();
     async function load() {
       const result: CaseList = {items:[],next_cursor:null};
@@ -131,7 +126,7 @@ export default function HandoffQueue() {
     load().catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); });
     const interval = window.setInterval(refresh, 15000);
     return () => { controller.abort(); window.clearInterval(interval); };
-  }, [staff, router, status, revision, pages]);
+  }, [staff, status, revision, pages]);
 
   if (staff?.role !== "operator") return null;
   const current = list?.items.find((item) => item.id === selected) ?? list?.items[0];
@@ -144,21 +139,7 @@ export default function HandoffQueue() {
     refresh();
   }
 
-  async function logout() {
-    try {
-      await api("/sessions/current", {method:"DELETE"});
-      setSession(null);
-    } catch (reason) {
-      setError(describe(reason));
-    }
-  }
-
   return (
-    <div className="workspace">
-      <header>
-        <span className="account">{staff.username}<span>Operator</span></span>
-        <button className="quiet" onClick={logout}><LogOut size={17}/> Sign out</button>
-      </header>
       <main className="dashboard">
         <div className="panel-heading">
           <h1>Handoffs</h1>
@@ -197,6 +178,5 @@ export default function HandoffQueue() {
           )}
         </div>
       </main>
-    </div>
   );
 }

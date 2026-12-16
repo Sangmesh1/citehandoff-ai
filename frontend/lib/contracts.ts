@@ -48,6 +48,7 @@ export type Citation = {
 };
 export type Turn = {
   turn_id: string;
+  proposed_tool?: "prepare_lead";
   outcome: "answer" | "clarify" | "handoff";
   reply: string;
   citations: Citation[];
@@ -69,3 +70,13 @@ export type CaseDetail = Omit<CaseItem, "turn_id"> & {
   hits: Hit[];
   resolution: string | null;
 };
+
+export type LeadFields = {
+  contact_method: "email" | "phone";
+  contact_value: string;
+  request: string;
+};
+export type LeadPreview = LeadFields & { preview_token: string };
+export type LeadReceipt = { lead_id: string; status: "saved" };
+export type InboxLead = LeadFields & { lead_id: string; off_hours: boolean; created_at: string };
+export type LeadList = { items: InboxLead[]; next_cursor: string | null };

@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 from collections import deque
 from contextlib import asynccontextmanager
@@ -11,10 +12,11 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .api import chat, handoffs, sessions, sources
+from .api import chat, handoffs, leads, sessions, sources
 from .api.schemas import APIError
 from .config import MAX_FILE_BYTES, Settings
 from .db import migrate
+from .services.leads import access_log_filter
 
 PREFIX = "/api/v1"
 LOGIN = f"{PREFIX}/sessions"
@@ -23,7 +25,9 @@ FAQ = f"{PREFIX}/sources/faqs"
 VISITORS = f"{PREFIX}/conversations"
 CHAT = f"{PREFIX}/chat"
 QUEUE = f"{PREFIX}/handoffs"
-LIMITS = {LOGIN: 12, VISITORS: 20, CHAT: 60}
+LEADS = f"{PREFIX}/leads"
+PREVIEW = f"{LEADS}/preview"
+LIMITS = {LOGIN: 12, VISITORS: 20, CHAT: 60, LEADS: 60, PREVIEW: 60}
 MESSAGES = {
     400: ("bad_request", "The request could not be read."),
     404: ("not_found", "Resource not found."),
@@ -84,7 +88,7 @@ class RequestLimits:
                 return await error(429)(scope, receive, send)
             recent.append(now)
         if (
-            path in (LOGIN, FAQ, UPLOAD, VISITORS, CHAT)
+            path in (LOGIN, FAQ, UPLOAD, VISITORS, CHAT, LEADS, PREVIEW)
             or path.startswith(QUEUE + "/")
             or (
                 path.startswith(f"{PREFIX}/sources/versions/")
@@ -116,6 +120,7 @@ class RequestLimits:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     config = settings or Settings()
+    logging.getLogger("uvicorn.access").addFilter(access_log_filter)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -129,7 +134,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def response_headers(request: Request, call_next):
         if request.url.path.startswith("/api/") and request.query_params:
-            is_list = request.method == "GET" and request.url.path in (f"{PREFIX}/sources", QUEUE)
+            is_list = request.method == "GET" and request.url.path in (
+                f"{PREFIX}/sources",
+                QUEUE,
+                LEADS,
+            )
             if not is_list or len(request.query_params.multi_items()) != len(request.query_params):
                 return error(422, "invalid_field", "Check the query parameters.")
         response = await call_next(request)
@@ -179,6 +188,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "status",
             "expected_status",
             "resolution",
+            "contact_method",
+            "contact_value",
+            "request",
+            "preview_token",
+            "confirmed",
+            "off_hours",
         }:
             field = None
         return error(422, "invalid_field", "Check the submitted fields.", field)
@@ -199,6 +214,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(sources.router, prefix=PREFIX)
     app.include_router(chat.router, prefix=PREFIX)
     app.include_router(handoffs.router, prefix=PREFIX)
+    app.include_router(leads.router, prefix=PREFIX)
     if config.web_root.is_dir():
         app.mount("/", StaticFiles(directory=config.web_root, html=True), name="staff")
     return app

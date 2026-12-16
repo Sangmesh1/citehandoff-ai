@@ -174,3 +174,59 @@ Set `$env:CITEHANDOFF_QWEN_PORT = "8081"` in the FastAPI terminal and restart Fa
 The [seven M3 tests](../tests/test_chat.py) run alongside the ten earlier tests using temporary databases and fixed search vectors. Chromium loaded the widget from a second local origin, opened a citation and followed the case through resolution. Two operators also raced to claim the same case. One succeeded. The other got a conflict response. The browser also caught a timing issue. Someone could type a question while the page was still loading and leave the send button stuck. We now keep the input disabled until the widget can accept keystrokes. The test checks the initial disabled field and then sends the first question.
 
 A separate run used real MiniLM and Qwen weights. It answered the invoice and Saturday questions, opened both sources and saved a direct request for a person. These examples check that the pieces work together. The rules for topic coverage, instructions and contradictory wording can miss paraphrases or send valid questions to a person. The independent evaluation remains part of M5.
+
+## Stage 3 · M4 — Confirmed lead capture
+
+**17 December 2026 · Project label supplied by the builder · GPT-6.3 Astra · Extra High**
+
+Someone visits after closing and wants to discuss Studio pricing. They need to check the contact details before sharing them. A dropped internet connection should never turn that one request into two calls from the business.
+
+### What the visitor sees
+
+1. Choose **Request follow-up** in the widget or type “Please email me about Studio.” A chat suggestion called `prepare_lead` can open the same empty form. The visitor enters an email address or phone number and a request. The model cannot give consent or write to the inbox.
+2. Choose **Review request**. The server checks the fields and returns the exact text it would save. For example, it removes spaces from a phone number. **Edit** returns to the form and requires another review. **Cancel** before confirmation leaves the inbox empty.
+3. Choose **Confirm and save**. The widget shows **Request saved** and a reference only after the server returns a receipt. If the connection fails, choose **Retry** in the same open widget. The request may already have reached the server. Retrying checks for an existing receipt first.
+
+### How one request stays one request
+
+The widget creates one random request key when the form opens. It sends that same `Idempotency-Key` to `POST /api/v1/leads/preview` and `POST /api/v1/leads`. The preview writes no lead. The server signs a fingerprint of the reviewed details together with the visitor's conversation, key and ten-minute expiry. Changing the details, key or conversation invalidates the preview. The signature contains no contact details.
+
+The [lead service](../backend/app/services/leads.py) requires an authenticated visitor and the actual boolean `confirmed: true`. It checks the key and saves the row in one SQLite transaction. [Migration 004](../backend/app/migrations/004_leads.sql) enforces one row per conversation and key. It also records whether a chat turn suggested the form so a retried message can show the same suggestion.
+
+The first save returns `201`. If two clicks arrive together or a receipt gets lost, the same confirmed details return `200` and the original ID, even after the preview expires. Changing the fields under a saved key returns `409`. An expired preview for a new save requires another review. An uncertain write returns `503` without a success message. The widget keeps the form and key in memory. Reloading the page starts a new conversation, so use **Retry** before leaving the page.
+
+### Where the team finds the request
+
+Sign in as an operator and choose **Lead inbox** beside **Handoffs**. The inbox reads `GET /api/v1/leads` and shows confirmed requests, newest first. Choose **Off-hours** or **Business hours** to filter the list. **Refresh** loads new entries. The time shown uses the operator's local clock. The badge uses the business schedule at the moment the request was saved. A request saved exactly at closing counts as off-hours.
+
+The widget keeps the private form separate from the chat transcript. Common email and phone patterns typed in chat are masked before search and storage. The same redaction applies to the question and reply used for history or evaluation examples. The access log drops query strings. Visitor contact details are available in the review and the operator inbox. A handoff and a lead are separate records. Saving a lead sends no email or text message.
+
+### Run M4 locally on Windows
+
+Start from the M3 setup. From the repository root, update the locked dependencies, build the pages and run the combined tests.
+
+```powershell
+uv sync --project backend --locked
+npm --prefix frontend run build
+backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests/test_sources.py tests/test_retrieval.py tests/test_chat.py tests/test_leads.py -v
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.cli migrate
+```
+
+The default schedule is Monday through Friday from 09:00 until 17:00 UTC. Set the following variables before starting FastAPI to change it. This example uses a local weekday schedule in Kolkata.
+
+```powershell
+$env:CITEHANDOFF_BUSINESS_TIMEZONE = "Asia/Kolkata"
+$env:CITEHANDOFF_BUSINESS_HOURS = '{"mon":["09:00-17:00"],"tue":["09:00-17:00"],"wed":["09:00-17:00"],"thu":["09:00-17:00"],"fri":["09:00-17:00"]}'
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Use a named time zone. Omitted days are closed. A day can have several intervals. Split an overnight shift into two days at `24:00` and `00:00`.
+
+By default the server generates a random signing key on startup. Restarting requires a new review for unsaved previews. Saved receipts still work with the original valid visitor session. To keep pending previews valid across restarts, supply a persistent, randomly generated `CITEHANDOFF_PREVIEW_SECRET` of at least 32 bytes through the server environment. Keep it out of source control and browser code.
+
+### How we verified it
+
+The [five M4 tests](../tests/test_leads.py) check consent, key reuse, simultaneous confirmation, privacy and the browser flow. Chromium tried cancelling, editing, a failed database write and a lost response after a successful write. The same request appeared once in the operator inbox. We disabled automatic link prefetching between the two operator pages because it requested missing files in the static export. The browser test checks that navigation succeeds without those errors.
+
+A separate local Qwen3-1.7B run proposed the form twice and created zero leads before confirmation. After one confirmation, a restart and a retry returned the original receipt. The independent evaluation and cost dashboard remain in M5.

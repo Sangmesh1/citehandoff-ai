@@ -9,7 +9,7 @@ from uuid import uuid4
 from ..api.schemas import APIError, ChatInput, ChatReply, Citation
 from ..config import Settings, timestamp
 from ..retrieval import hybrid
-from . import citations, handoffs, models
+from . import citations, handoffs, leads, models
 
 PERSON = re.compile(
     r"\b(?:human|live agent|real person|"
@@ -17,7 +17,6 @@ PERSON = re.compile(
     r"(?:(?:a|an) )?(?:person|agent|representative|someone))\b",
     re.IGNORECASE,
 )
-CONTACT = re.compile(r"[\w.+-]+@[\w.-]+\.\w+|(?<!\w)\+?\d[\d ().-]{7,}\d(?!\w)")
 REASONS = {
     "ambiguous": "I still need more detail to verify that.",
     "missing": "I couldn't find a source that covers your question.",
@@ -37,6 +36,7 @@ class Decision:
     claims: list[citations.Claim] = field(default_factory=list)
     reason: str | None = None
     clarify: bool = False
+    offer_form: bool = False
 
 
 def _needs_plan(question: str, hits: list[hybrid.Hit]) -> bool:
@@ -71,13 +71,20 @@ def _decide(db: sqlite3.Connection, config: Settings, data: ChatInput, question:
     if citations.unsafe(question):
         return Decision(question, reason="citation_failed")
     last = db.execute(
-        "SELECT question,outcome FROM turns WHERE conversation_id=? ORDER BY rowid DESC LIMIT 1",
+        """SELECT question,outcome,proposed_tool FROM turns
+           WHERE conversation_id=? ORDER BY rowid DESC LIMIT 1""",
         (data.conversation_id,),
     ).fetchone()
-    following = last is not None and last["outcome"] == "clarify"
+    following = last is not None and last["outcome"] == "clarify" and not last["proposed_tool"]
     query = f"{last['question']}\n{question}" if following else question
     decision = Decision(query)
     try:
+        if leads.FOLLOW_UP.search(question) and not re.search(
+            r"\b(?:no|not|never|don['’]t)\b", question, re.IGNORECASE
+        ):
+            if models.propose_follow_up(question, config.chat_model_port):
+                return Decision(question, clarify=True, offer_form=True)
+            return Decision(question, reason="ambiguous")
         result = hybrid.retrieve(db, query, now=config.now())
         decision.hits, decision.confidence = result.hits, result.confidence
         if any(citations.unsafe(h.section + " " + h.body) for h in result.hits):
@@ -105,7 +112,7 @@ def _decide(db: sqlite3.Connection, config: Settings, data: ChatInput, question:
 
 def _replay(db: sqlite3.Connection, data: ChatInput, digest: str, at: str) -> ChatReply | None:
     saved = db.execute(
-        """SELECT t.id,t.request_hash,t.outcome,t.reply,h.id AS handoff_id
+        """SELECT t.id,t.request_hash,t.outcome,t.reply,t.proposed_tool,h.id AS handoff_id
            FROM turns t LEFT JOIN handoffs h ON h.turn_id=t.id
            WHERE t.conversation_id=? AND t.request_id=?""",
         (data.conversation_id, data.request_id),
@@ -129,6 +136,7 @@ def _replay(db: sqlite3.Connection, data: ChatInput, digest: str, at: str) -> Ch
         reply=saved["reply"],
         citations=[Citation(**dict(r)) for r in rows],
         handoff_id=saved["handoff_id"],
+        proposed_tool=saved["proposed_tool"],
     )
 
 
@@ -138,6 +146,7 @@ def _commit(
     turn_id = uuid4().hex
     verified = []
     reason = decision.reason
+    proposed_tool = "prepare_lead" if decision.offer_form else None
     if not reason and not decision.clarify:
         try:
             verified = citations.verify(db, decision.question, decision.hits, decision.claims, at)
@@ -154,6 +163,11 @@ def _commit(
             if reason == "requested"
             else REASONS[reason] + " I saved your question for a person to review."
         )
+    elif decision.offer_form:
+        outcome, reply = (
+            "clarify",
+            "How should we reach you? Review and confirm your follow-up request in the form.",
+        )
     elif decision.clarify:
         outcome, reply = "clarify", "Which plan do you mean?"
     else:
@@ -162,7 +176,7 @@ def _commit(
 
     db.execute(
         """INSERT INTO turns(id,conversation_id,request_id,request_hash,question,outcome,
-           reply,confidence,created_at) VALUES (?,?,?,?,?,?,?,?,?)""",
+           reply,confidence,created_at,proposed_tool) VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (
             turn_id,
             data.conversation_id,
@@ -173,6 +187,7 @@ def _commit(
             reply,
             decision.confidence,
             at,
+            proposed_tool,
         ),
     )
     db.executemany(
@@ -185,13 +200,18 @@ def _commit(
     )
     case = handoffs.enqueue(db, turn_id, reason, at) if reason else None
     return ChatReply(
-        turn_id=turn_id, outcome=outcome, reply=reply, citations=verified, handoff_id=case
+        turn_id=turn_id,
+        outcome=outcome,
+        reply=reply,
+        citations=verified,
+        handoff_id=case,
+        proposed_tool=proposed_tool,
     )
 
 
 def respond(db: sqlite3.Connection, config: Settings, data: ChatInput) -> ChatReply:
     digest = hashlib.sha256(data.message.encode()).hexdigest()
-    question = CONTACT.sub("[contact removed]", data.message.strip())
+    question = leads.redact_contacts(data.message.strip())
     cached = _replay(db, data, digest, timestamp(config.now()))
     if cached:
         return cached

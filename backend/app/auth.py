@@ -121,3 +121,20 @@ def visitor_conversation(
 
 
 Visitor = Annotated[str, Depends(visitor_conversation)]
+
+
+def inbox_operator(
+    db: Database,
+    config: Config,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> Staff:
+    try:
+        staff = current_staff(db, config, credentials)
+    except APIError:
+        # An authenticated visitor has no inbox rights. Unknown tokens still get 401.
+        visitor_conversation(db, config, credentials)
+        raise APIError(403, "operator_required", "Operator access is required.") from None
+    return require_operator(staff)
+
+
+InboxOperator = Annotated[Staff, Depends(inbox_operator)]

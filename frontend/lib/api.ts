@@ -8,7 +8,7 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, options: RequestInit = {}, visitorToken?: string): Promise<T> {
-  const headers = new Headers();
+  const headers = new Headers(options.headers);
   const session = visitorToken === undefined ? getSession() : null;
   const token = visitorToken ?? session?.token;
   if (token) headers.set("Authorization", `Bearer ${token}`);

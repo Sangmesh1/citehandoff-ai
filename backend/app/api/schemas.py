@@ -1,5 +1,7 @@
+import re
 from typing import Annotated, Literal
 
+from email_validator import EmailNotValidError, validate_email
 from fastapi import UploadFile
 from pydantic import (
     AwareDatetime,
@@ -8,6 +10,7 @@ from pydantic import (
     Field,
     StrictBool,
     StringConstraints,
+    ValidationInfo,
     field_validator,
 )
 
@@ -146,6 +149,9 @@ class ChatReply(BaseModel):
     reply: str
     citations: list[Citation]
     handoff_id: str | None
+    proposed_tool: Literal["prepare_lead"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
 
 class Evidence(BaseModel):
@@ -203,3 +209,68 @@ class CaseDetail(CaseState):
     reason: str
     history: list[Exchange]
     hits: list[Evidence]
+
+
+class LeadFields(Input):
+    contact_method: Literal["email", "phone"]
+    contact_value: Annotated[Text, Field(max_length=254)]
+    request: Annotated[Text, Field(max_length=2000)]
+
+    @field_validator("contact_value")
+    @classmethod
+    def normalize_contact(cls, value: str, info: ValidationInfo) -> str:
+        if info.data.get("contact_method") == "email":
+            try:
+                return validate_email(
+                    value, check_deliverability=False, allow_smtputf8=False
+                ).normalized
+            except EmailNotValidError:
+                raise ValueError("Invalid email") from None
+        if not re.fullmatch(r"\+?(?:[0-9]|\([0-9]{1,6}\)|[ .-])+", value):
+            raise ValueError("Invalid phone")
+        number = re.sub(r"[ ().-]", "", value)
+        if not re.fullmatch(r"(?:\+[1-9]|[0-9])[0-9]{6,14}", number):
+            raise ValueError("Invalid phone")
+        return number
+
+    @field_validator("request")
+    @classmethod
+    def check_text(cls, value: str) -> str:
+        if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", value):
+            raise ValueError("Invalid request text")
+        return value.replace("\r\n", "\n").replace("\r", "\n")
+
+
+class LeadInput(LeadFields):
+    conversation_id: Annotated[Text, Field(max_length=100)]
+
+
+class LeadPreview(LeadFields):
+    preview_token: str
+
+
+class LeadConfirmation(LeadInput):
+    preview_token: str = Field(min_length=1, max_length=256)
+    confirmed: StrictBool
+
+
+class LeadReceipt(BaseModel):
+    lead_id: str
+    status: Literal["saved"] = "saved"
+
+
+class LeadFilters(Input):
+    cursor: Annotated[Text, Field(max_length=100)] | None = None
+    limit: int = Field(default=25, ge=1, le=100)
+    off_hours: Literal["true", "false"] | None = None
+
+
+class InboxLead(LeadFields):
+    lead_id: str
+    off_hours: bool
+    created_at: str
+
+
+class LeadList(BaseModel):
+    items: list[InboxLead]
+    next_cursor: str | None

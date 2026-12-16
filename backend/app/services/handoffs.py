@@ -4,6 +4,7 @@ import sqlite3
 from uuid import uuid4
 
 from ..api.schemas import APIError, CaseDetail, CaseList, CaseState, HandoffUpdate, QueueFilters
+from .leads import public_exchange
 
 
 def enqueue(db: sqlite3.Connection, turn_id: str, reason: str, at: str) -> str:
@@ -59,7 +60,9 @@ def detail(db: sqlite3.Connection, case_id: str) -> CaseDetail:
         (evidence_turn,),
     )
     return CaseDetail(
-        **dict(case), history=[dict(r) for r in history], hits=[dict(r) for r in hits]
+        **dict(case),
+        history=[public_exchange(r["question"], r["reply"]) for r in history],
+        hits=[dict(r) for r in hits],
     )
 
 
