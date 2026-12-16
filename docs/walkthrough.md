@@ -120,3 +120,57 @@ The setup command downloads the pinned MiniLM model and tokenizer once and verif
 The combined tests use fixed vectors so they can run offline. We simulated a missing model, a failure halfway through a swap and a newer draft arriving during indexing. We also used Chromium to check the approval and retirement controls. A separate run with real MiniLM weights confirmed that an invoice question found the invoice section and that retirement removed it from search.
 
 The [calibration fixture](../tests/fixtures/calibration.json) uses four passages and ten labeled questions. The highest score without a supporting passage was 0.510 and the lowest score with support was 0.704. We rounded their midpoint to 0.61. The 0.75 value in the boundary test is a separate test input. These examples helped set the cutoff. A separate evaluation is still needed before release.
+
+## Stage 3 · M3 — Cited chat and human handoff
+
+**16 December 2026 · Project label supplied by the builder · GPT-6.3 Astra · Extra High**
+
+Finding a similar paragraph leaves two questions. Does it actually answer the visitor's question? If it does not, what information will the person taking over need?
+
+### Follow one question through the system
+
+1. **Start privately.** The chat button opens the widget in its own frame. `POST /api/v1/conversations` gives it a one-hour visitor token. The widget keeps the token in memory. SQLite stores a hash. A new page load starts a fresh conversation.
+2. **Find support.** A visitor asks “What are the Saturday support hours for Studio?” The widget sends the question and a unique request ID to `POST /api/v1/chat`. M2 searches the published material. If the plan name is missing, chat can ask once. If the reply still leaves doubt, chat opens a case. A direct request for a person skips search and model selection.
+3. **Check each quote.** The server checks that the chosen passages came from this search, still belong to a published version and cover the question. It keeps complete short passages together so a price or an exception cannot be edited out. The visitor sees `Studio includes Saturday support from 9 am until noon. [1]`. Opening `[1]` checks access and publication again before showing the source as plain text. A retired passage becomes unavailable.
+4. **Stop when necessary.** A Sunday question needs its own evidence. Weak matches, conflicting prices, detected instructions in sources, failed checks and unavailable dependencies can all send the question to a person. The operator sees the conversation, the reason and the passages the search found. For “Talk to a person” after an answer, we show the preceding search so the operator can see what the visitor just read.
+5. **Close the case.** Sign in as an operator, choose **Open**, inspect the evidence and choose **Claim case**. Only one operator can claim it. That operator enters a resolution note and chooses **Resolve case**. The note stays in the queue. This workflow records a request for review and does not open a live messaging channel.
+
+### Why the database matters
+
+[Migration 003](../backend/app/migrations/003_chat_handoffs.sql) ties each question and reply in `turns` to one of the `conversations`. We keep the search results in `retrieval_hits`. A database rule allows `citations` to point only to hits from the same turn. We save the turn, hits and citations or a row in `handoffs` together. If saving fails, the visitor gets a retry option without a case number. Reusing the request ID after a lost response returns the same saved result. A changed message or withdrawn citation requires a fresh request.
+
+### Try it on Windows
+
+After the M1 installation and M2 model setup, stop any old local server. Run the following from the repository root. Skip account creation if you already have an operator.
+
+```powershell
+npm --prefix frontend run build
+backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests/test_sources.py tests/test_retrieval.py tests/test_chat.py -v
+Set-Location backend
+.\.venv\Scripts\python.exe -m app.cli migrate
+.\.venv\Scripts\python.exe -m app.cli create-staff reviewer --role operator
+$env:CITEHANDOFF_WIDGET_ORIGINS = "http://127.0.0.1:5500"
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Publish the Studio example as an FAQ using the admin account. Visit [the widget](http://127.0.0.1:8000/widget/) directly or put the following line on a test page served from `http://127.0.0.1:5500`. Open [staff sign-in](http://127.0.0.1:8000/) in another tab to work through the queue. For a different host, list its exact origin in `CITEHANDOFF_WIDGET_ORIGINS` before starting FastAPI. Separate multiple origins with commas. By default only the app's own origin can frame the widget. Staff pages always disallow framing.
+
+```html
+<script defer src="http://127.0.0.1:8000/embed.js"></script>
+```
+
+### Local passage selection
+
+With `CITEHANDOFF_QWEN_PORT` unset, the app uses MiniLM scores and word overlap to pick short passages. To use the plan's Qwen selector, place the extracted [llama.cpp Windows CPU build b13377](https://github.com/ggml-org/llama.cpp/releases/download/b13377/llama-b13377-bin-win-cpu-x64.zip) in `backend/model-cache/llama-b13377/` and the [Qwen3-1.7B Q4_K_M file](https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/blob/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf) in `backend/model-cache/`. The cache stays outside Git. Start this command from `backend` in a second terminal.
+
+```powershell
+.\model-cache\llama-b13377\llama-server.exe -m .\model-cache\Qwen3-1.7B-Q4_K_M.gguf --offline --no-webui --host 127.0.0.1 --port 8081 -a Qwen3-1.7B -np 1 -t 3 -c 8192 --reasoning-budget 0 --jinja
+```
+
+Set `$env:CITEHANDOFF_QWEN_PORT = "8081"` in the FastAPI terminal and restart FastAPI. The local model may select passage IDs in one call. The server builds the reply from the approved text. If a configured model fails, the question goes to the queue. Direct requests and plan clarification use simple rules in both modes.
+
+### How we verified it
+
+The [seven M3 tests](../tests/test_chat.py) run alongside the ten earlier tests using temporary databases and fixed search vectors. Chromium loaded the widget from a second local origin, opened a citation and followed the case through resolution. Two operators also raced to claim the same case. One succeeded. The other got a conflict response. The browser also caught a timing issue. Someone could type a question while the page was still loading and leave the send button stuck. We now keep the input disabled until the widget can accept keystrokes. The test checks the initial disabled field and then sends the first question.
+
+A separate run used real MiniLM and Qwen weights. It answered the invoice and Saturday questions, opened both sources and saved a direct request for a person. These examples check that the pieces work together. The rules for topic coverage, instructions and contradictory wording can miss paraphrases or send valid questions to a person. The independent evaluation remains part of M5.

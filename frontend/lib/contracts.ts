@@ -1,5 +1,6 @@
 export type Session = {
   token: string;
+  staff_id: string;
   role: "admin" | "operator";
   expires_at: string;
 };
@@ -35,4 +36,36 @@ export type ErrorResponse = {
     request_id: string;
     retryable: boolean;
   };
+};
+
+export type Visitor = { conversation_id: string; token: string; expires_at: string };
+export type Citation = {
+  claim_no: number;
+  passage_id: number;
+  version_id: string;
+  section: string;
+  quote: string;
+};
+export type Turn = {
+  turn_id: string;
+  outcome: "answer" | "clarify" | "handoff";
+  reply: string;
+  citations: Citation[];
+  handoff_id: string | null;
+};
+export type Hit = { passage_id: number; section: string; body: string };
+export type CitedPassage = Hit & { title: string; version_id: string };
+export type Status = "open" | "in_progress" | "resolved";
+export type CaseItem = {
+  id: string;
+  turn_id: string;
+  status: Status;
+  reason: string;
+  assignee_id: string | null;
+};
+export type CaseList = { items: CaseItem[]; next_cursor: string | null };
+export type CaseDetail = Omit<CaseItem, "turn_id"> & {
+  history: {question: string; reply: string}[];
+  hits: Hit[];
+  resolution: string | null;
 };

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from .api import sessions, sources
+from .api import chat, handoffs, sessions, sources
 from .api.schemas import APIError
 from .config import MAX_FILE_BYTES, Settings
 from .db import migrate
@@ -20,13 +20,17 @@ PREFIX = "/api/v1"
 LOGIN = f"{PREFIX}/sessions"
 UPLOAD = f"{PREFIX}/sources/uploads"
 FAQ = f"{PREFIX}/sources/faqs"
+VISITORS = f"{PREFIX}/conversations"
+CHAT = f"{PREFIX}/chat"
+QUEUE = f"{PREFIX}/handoffs"
+LIMITS = {LOGIN: 12, VISITORS: 20, CHAT: 60}
 MESSAGES = {
     400: ("bad_request", "The request could not be read."),
     404: ("not_found", "Resource not found."),
     405: ("method_not_allowed", "Method not allowed."),
     413: ("too_large", "The request exceeds the size limit."),
     415: ("unsupported_media", "Use the expected request format."),
-    429: ("rate_limited", "Too many sign-in attempts. Try again in a minute."),
+    429: ("rate_limited", "Too many requests. Try again in a minute."),
     500: ("internal_error", "The request could not be completed."),
     503: ("storage_unavailable", "Storage is temporarily unavailable."),
 }
@@ -59,36 +63,40 @@ class RequestLimits:
 
     def __init__(self, app: ASGIApp):
         self.app = app
-        self.attempts: dict[str, deque[float]] = {}
+        self.attempts: dict[tuple[str, str], deque[float]] = {}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
-        if scope["type"] != "http" or scope["method"] != "POST":
+        if scope["type"] != "http" or scope["method"] not in ("POST", "PATCH"):
             return await self.app(scope, receive, send)
         request = Request(scope)
         path = scope["path"].rstrip("/")
-        if path == LOGIN:
+        if path in LIMITS:
             now = monotonic()
             host = request.client.host if request.client else "local"
             if len(self.attempts) > 1024:
                 self.attempts = {
                     ip: times for ip, times in self.attempts.items() if times[-1] > now - 60
                 }
-            recent = self.attempts.setdefault(host, deque())
+            recent = self.attempts.setdefault((path, host), deque())
             while recent and recent[0] <= now - 60:
                 recent.popleft()
-            if len(recent) >= 12:
+            if len(recent) >= LIMITS[path]:
                 return await error(429)(scope, receive, send)
             recent.append(now)
-        if path in (LOGIN, FAQ, UPLOAD) or (
-            path.startswith(f"{PREFIX}/sources/versions/")
-            and path.endswith(("/publish", "/retire"))
+        if (
+            path in (LOGIN, FAQ, UPLOAD, VISITORS, CHAT)
+            or path.startswith(QUEUE + "/")
+            or (
+                path.startswith(f"{PREFIX}/sources/versions/")
+                and path.endswith(("/publish", "/retire"))
+            )
         ):
             media = request.headers.get("content-type", "").partition(";")[0].lower().strip()
             expected = "multipart/form-data" if path == UPLOAD else "application/json"
             if media != expected:
                 return await error(415)(scope, receive, send)
         # Allow room for multipart headers in addition to the exact file limit.
-        remaining = 16_384 if path == LOGIN else MAX_FILE_BYTES + 65_536
+        remaining = MAX_FILE_BYTES + 65_536 if path in (FAQ, UPLOAD) else 65_536
         length = request.headers.get("content-length")
         if length and (not length.isdecimal() or len(length) > 20):
             return await error(400)(scope, receive, send)
@@ -121,12 +129,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def response_headers(request: Request, call_next):
         if request.url.path.startswith("/api/") and request.query_params:
-            is_list = request.method == "GET" and request.url.path == f"{PREFIX}/sources"
+            is_list = request.method == "GET" and request.url.path in (f"{PREFIX}/sources", QUEUE)
             if not is_list or len(request.query_params.multi_items()) != len(request.query_params):
                 return error(422, "invalid_field", "Check the query parameters.")
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["X-Frame-Options"] = "DENY"
+        if request.url.path in ("/widget/", "/widget/index.html"):
+            ancestors = " ".join(("'self'", *config.widget_origins))
+            response.headers["Content-Security-Policy"] = f"frame-ancestors {ancestors}"
+        else:
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
         if request.url.path.startswith("/api/"):
             # The static export contains an HTML 404 page. API errors must always be JSON.
             if response.status_code == 404 and response.headers.get("content-type", "").startswith(
@@ -160,6 +173,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "state",
             "username",
             "password",
+            "conversation_id",
+            "request_id",
+            "message",
+            "status",
+            "expected_status",
+            "resolution",
         }:
             field = None
         return error(422, "invalid_field", "Check the submitted fields.", field)
@@ -178,6 +197,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(sessions.router, prefix=PREFIX)
     app.include_router(sources.router, prefix=PREFIX)
+    app.include_router(chat.router, prefix=PREFIX)
+    app.include_router(handoffs.router, prefix=PREFIX)
     if config.web_root.is_dir():
         app.mount("/", StaticFiles(directory=config.web_root, html=True), name="staff")
     return app

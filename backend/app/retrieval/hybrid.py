@@ -64,7 +64,7 @@ def confidence_gate(
     )
 
 
-def _price_conflict(hits: list[Hit]) -> bool:
+def price_conflict(hits: list[Hit]) -> bool:
     # Be conservative about different explicit prices. Later claim verification
     # must still check the product, terms, exceptions and non-price contradictions.
     amounts = set()
@@ -117,7 +117,7 @@ def retrieve(
     allowed = confidence_gate(
         confidence,
         threshold,
-        conflict=conflict or _price_conflict(hits),
+        conflict=conflict or price_conflict(hits),
         covered=covered,
         stale=stale,
     )

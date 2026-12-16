@@ -37,6 +37,7 @@ class Session(BaseModel):
     token: str
     role: Role
     expires_at: str
+    staff_id: str
 
 
 class Metadata(Input):
@@ -110,3 +111,95 @@ class Preview(BaseModel):
     version_id: str
     state: State
     passages: list[Passage]
+
+
+class Conversation(BaseModel):
+    conversation_id: str
+    token: str
+    expires_at: str
+
+
+class ChatInput(Input):
+    conversation_id: Annotated[Text, Field(max_length=100)]
+    request_id: Annotated[Text, Field(max_length=100)]
+    message: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("message")
+    @classmethod
+    def nonblank(cls, message: str) -> str:
+        if not message.strip():
+            raise ValueError("Message cannot be empty")
+        return message
+
+
+class Citation(BaseModel):
+    claim_no: int
+    passage_id: int
+    version_id: str
+    section: str
+    quote: str
+
+
+class ChatReply(BaseModel):
+    turn_id: str
+    outcome: Literal["answer", "clarify", "handoff"]
+    reply: str
+    citations: list[Citation]
+    handoff_id: str | None
+
+
+class Evidence(BaseModel):
+    passage_id: int
+    section: str
+    body: str
+
+
+class CitedPassage(Evidence):
+    version_id: str
+    title: str
+
+
+Status = Literal["open", "in_progress", "resolved"]
+
+
+class QueueFilters(Input):
+    cursor: Annotated[Text, Field(max_length=100)] | None = None
+    limit: int = Field(default=25, ge=1, le=100)
+    status: Status | None = None
+
+
+class HandoffUpdate(Input):
+    expected_status: Status
+    status: Status
+    resolution: Annotated[Text, Field(max_length=4000)] | None = None
+
+
+class Case(BaseModel):
+    id: str
+    status: Status
+    assignee_id: str | None
+
+
+class CaseItem(Case):
+    turn_id: str
+    reason: str
+
+
+class CaseList(BaseModel):
+    items: list[CaseItem]
+    next_cursor: str | None
+
+
+class CaseState(Case):
+    resolution: str | None
+
+
+class Exchange(BaseModel):
+    question: str
+    reply: str
+
+
+class CaseDetail(CaseState):
+    reason: str
+    history: list[Exchange]
+    hits: list[Evidence]

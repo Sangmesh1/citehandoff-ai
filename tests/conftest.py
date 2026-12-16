@@ -24,7 +24,9 @@ from app.main import create_app
 @pytest.fixture
 def settings(tmp_path):
     return Settings(
-        db_path=tmp_path / "test.db", now=lambda: datetime(2026, 12, 16, 10, tzinfo=UTC)
+        db_path=tmp_path / "test.db",
+        now=lambda: datetime(2026, 12, 16, 10, tzinfo=UTC),
+        chat_model_port=None,
     )
 
 

@@ -9,7 +9,8 @@ from fastapi import Depends, Request
 from .config import Settings
 
 MIGRATIONS = tuple(
-    Path(__file__).with_name("migrations") / name for name in ("001_sources.sql", "002_search.sql")
+    Path(__file__).with_name("migrations") / name
+    for name in ("001_sources.sql", "002_search.sql", "003_chat_handoffs.sql")
 )
 
 

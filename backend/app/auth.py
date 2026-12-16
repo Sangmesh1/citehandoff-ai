@@ -57,7 +57,7 @@ def login(account: Login, db: sqlite3.Connection, config: Settings) -> Session:
             "INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES (?,?,?)",
             (token_digest(token), row["id"], expires_at),
         )
-    return Session(token=token, role=row["role"], expires_at=expires_at)
+    return Session(token=token, role=row["role"], expires_at=expires_at, staff_id=row["id"])
 
 
 @dataclass(frozen=True)
@@ -94,3 +94,30 @@ def require_admin(staff: SignedIn) -> Staff:
 
 
 Admin = Annotated[Staff, Depends(require_admin)]
+
+
+def require_operator(staff: SignedIn) -> Staff:
+    if staff.role != "operator":
+        raise APIError(403, "operator_required", "Operator access is required.")
+    return staff
+
+
+Operator = Annotated[Staff, Depends(require_operator)]
+
+
+def visitor_conversation(
+    db: Database,
+    config: Config,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+) -> str:
+    if credentials:
+        row = db.execute(
+            "SELECT id FROM conversations WHERE token_hash=? AND expires_at>?",
+            (token_digest(credentials.credentials), timestamp(config.now())),
+        ).fetchone()
+        if row:
+            return row["id"]
+    raise APIError(401, "visitor_unauthorized", "Start a new conversation to continue.")
+
+
+Visitor = Annotated[str, Depends(visitor_conversation)]

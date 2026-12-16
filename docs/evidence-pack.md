@@ -1,6 +1,6 @@
 # CiteHandoff AI — Evidence pack
 
-The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2 and Stage 3 M2. The original M1 record is unchanged. M2 uses local MiniLM for embeddings.
+The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1 and 2 and Stage 3 milestones M2 and M3. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection.
 
 | Stage | Task | Model | Reasoning Effort | Key Decisions | Artifacts | Test Results |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -8,6 +8,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | 2 | Plan | GPT-6.3 Astra | Extra High | One database per business, citations tied to each turn, safe lead retries, five milestones and a free-tier option. | [02-plan.md](02-plan.md), [evidence-pack.md](evidence-pack.md), [.gitignore](../.gitignore), [walkthrough.md](walkthrough.md) | 33 JSON examples and 13 local links checked. 29 tests planned |
 | 3 · M1 | Build staff access and source management | Codex (GPT-6) | Not reported | Admin-only drafts, hashed credentials and tokens, atomic revisions, plain-text previews and a 5 MiB upload limit. | [FastAPI backend](../backend/), [migration 001](../backend/app/migrations/001_sources.sql), [Next.js frontend](../frontend/), [fixtures](../tests/conftest.py), [tests](../tests/test_sources.py), [walkthrough](walkthrough.md) and this log | 5 passed in 5.35 seconds, including Chromium |
 | 3 · M2 | Publish and retrieve evidence | GPT-6.3 Astra | Extra High | Approve the newest revision, swap both indexes atomically, filter before ranking and gate by cosine similarity. | [Migration 002](../backend/app/migrations/002_search.sql), [retrieval](../backend/app/retrieval/), [source service](../backend/app/services/sources.py), [API](../backend/app/api/sources.py), [admin UI](../frontend/components/SourceManager.tsx), [tests](../tests/test_retrieval.py), [calibration](../tests/fixtures/calibration.json) and [walkthrough](walkthrough.md) | 5 M2 and 5 M1 tests passed in 15.42 seconds |
+| 3 · M3 | Build cited chat and human handoff | GPT-6.3 Astra | Extra High | Bind each citation to the visitor's turn, recheck publication, allow one clarification, save retry-safe cases and require an owner for resolution. | [Migration 003](../backend/app/migrations/003_chat_handoffs.sql), [visitor sessions](../backend/app/api/sessions.py), [chat](../backend/app/api/chat.py), [handoffs](../backend/app/api/handoffs.py), [services](../backend/app/services/), [embed](../frontend/public/embed.js), [widget](../frontend/components/ChatWidget.tsx), [citations](../frontend/components/CitationPanel.tsx), [queue](../frontend/components/HandoffQueue.tsx), [tests](../tests/test_chat.py) and [walkthrough](walkthrough.md) | 7 M3, 5 M2 and 5 M1 tests passed in 16.12 seconds |
 
 ## M1 verification · 16 December 2026
 
@@ -37,4 +38,22 @@ The Next.js production build, TypeScript, ESLint, Ruff, dependency lock checks a
 
 The suite used fixed embeddings and Chromium. The first combined run exposed two competing status messages in the draft preview. After fixing that UI issue, both combined reruns passed. The production build, TypeScript, ESLint, Ruff and the Python lock and environment checks passed.
 
-Separately, real CPU inference produced normalized 384-dimensional vectors. On `minilm-support-v1`, the four supported questions ranked their labeled passage first and six unsupported questions fell below the 0.61 cutoff. This was calibration on a small fixture. Independent evaluation remains pending. A separate browser run with real weights published two passages, retrieved the invoice passage and confirmed retirement removed both from search. M3–M5 remain unimplemented.
+Separately, real CPU inference produced normalized 384-dimensional vectors. On `minilm-support-v1`, the four supported questions ranked their labeled passage first and six unsupported questions fell below the 0.61 cutoff. This was calibration on a small fixture. Independent evaluation remains pending. A separate browser run with real weights published two passages, retrieved the invoice passage and confirmed retirement removed both from search.
+
+## M3 verification · 16 December 2026
+
+**17 passed, 0 failed, 0 skipped in 16.12 seconds.** All five M1, five M2 and seven M3 cases ran against temporary databases. The migration test now checks upgrades through schema version 3 and repeated startup. The suites use deterministic vectors and isolated model responses. Chromium ran the exported Next.js pages against FastAPI.
+
+| Automated case | Result | Evidence |
+| --- | --- | --- |
+| `test_inline_citation_and_access` | Passed | Two claims opened their own quotes. Another conversation, an uncited passage and a retired source returned 404. Changed messages and stale replays returned 409. |
+| `test_reject_invalid_claims` | Passed | Invented and unretrieved IDs, weak selected evidence, missing topics, altered prices, dropped exceptions, withdrawal and opposing statements led to cases. No rejected answer appeared in chat. |
+| `test_clarify_once_or_skip_to_person` | Passed | One plan clarification allowed a supported answer or routed continued ambiguity to a person. Direct requests skipped inference. |
+| `test_injection_cannot_authorize_actions` | Passed | Instructions in a question or published FAQ stopped before selection. Forged role and confirmation fields failed validation. |
+| `test_dependency_failure_and_replay` | Passed | Search, selection and verification failures saved cases. Storage failure rolled the turn back with 503. Concurrent retries returned one case ID. |
+| `test_claim_and_resolve_case` | Passed | Two operators raced. One claimed the case and one got 409. A non-owner got 403, a blank note got 422 and the owner closed the case with a note. |
+| `test_widget_and_queue_in_browser` | Passed | Two local origins exercised the embed, first message, citation, direct request, evidence review, claim and resolution. |
+
+The browser exposed a timing issue with typing before React was ready. The widget now waits to enable the input. Both complete runs after the fix passed in 17.05 and 16.12 seconds. The production build, TypeScript, ESLint, Ruff, Python lock and installed dependency checks passed.
+
+A separate temporary database and real CPU models exercised MiniLM and Qwen3-1.7B Q4_K_M through llama.cpp on loopback. The invoice and Studio Saturday questions each returned an exact quote with a readable citation. A direct request saved a case and SQLite reported no foreign key violations. This small integration check does not establish the M5 release targets. Lead capture and the evaluation and cost dashboard remain in M4 and M5.

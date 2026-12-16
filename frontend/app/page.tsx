@@ -69,14 +69,7 @@ export default function SignIn() {
         body: JSON.stringify({ username, password: form.get("password") }),
       });
       setSession({ ...session, username });
-      if (session.role !== "admin") {
-        await api("/sessions/current", { method: "DELETE" });
-        setError("Source management requires an administrator account.");
-        setSession(null);
-        setBusy(false);
-        return;
-      }
-      router.replace("/admin/sources/");
+      router.replace(session.role === "operator" ? "/operator/handoffs/" : "/admin/sources/");
     } catch (problem) {
       setSession(null);
       setError(describe(problem));
@@ -89,7 +82,7 @@ export default function SignIn() {
       <section className="signin">
         <form onSubmit={submit}>
           <h1>Staff sign in</h1>
-          <p>Sign in to manage your knowledge sources.</p>
+          <p>Manage sources or review support requests.</p>
           <label htmlFor="username">Username</label>
           <div className="input-with-icon">
             <UserRound size={19} />
