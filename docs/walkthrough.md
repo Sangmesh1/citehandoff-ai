@@ -345,3 +345,17 @@ The unchanged evaluation passed **39/39** examples inside one of the original te
 #### What remains before release
 
 A person still needs to check the held-out replies against their sources, and the intended host needs a smoke test. The new masking protects new records and hides contacts when older history is displayed. It does not erase earlier database entries or backups. Check those separately before reusing an existing installation.
+
+## Stage 5 — Ship
+
+**17 December 2026 · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+**What was missing.** The tests showed how the app behaved on the development machine. A new operator still needed a way to start it, check an answer against its source and recover the database if a host failed.
+
+**What changed.** The [README](../README.md) gives a first run with two separate staff accounts. The [deployment guide](deployment.md) keeps the first pilot on one computer, with the app and API served together. That avoids needing another web server or paid model service. The cloud route uses a separate data volume so the app can be replaced without replacing customer records. A daily encrypted copy on another machine protects against losing the host.
+
+**Example.** An admin publishes an FAQ that says Atlas costs $30 per month. A visitor can open the quote for the monthly price. Asking for the annual price creates a case because the FAQ gives no annual terms. An operator can now follow these same steps and compare the result with the example in the README.
+
+**How we checked it.** We used a fresh temporary database, created both roles, signed in, published the FAQ and tried the two questions. We opened the quote and checked that the operator received the annual question. An encrypted backup restored the citation and case to a fresh database. The rebuilt site and all 62 automated checks passed. The [Stage 5 evidence](evidence-pack.md#stage-5-release-package) records the measurements.
+
+**What still needs a person.** The dashboard keeps scores and case IDs. The [review sheet](human-review.md) puts actual synthetic replies next to their source links so a reviewer can spot a missing exception even when the automated score is perfect. The [release checklist](release-checklist.md) leaves that decision and the intended-host smoke test open. No public deployment or scheduled backup job was started.

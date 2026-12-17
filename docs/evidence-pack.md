@@ -1,6 +1,6 @@
 # CiteHandoff AI — Evidence pack
 
-The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2 and 4 and Stage 3 milestones M2 through M5. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
+The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2, 4 and 5 and for Stage 3 milestones M2 through M5. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
 
 | Stage | Task | Model | Reasoning Effort | Key Decisions | Artifacts | Test Results |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -12,6 +12,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | 3 · M4 | Build confirmed lead capture | GPT-6.3 Astra | Extra High | Sign the review for ten minutes, require explicit confirmation, deduplicate by conversation and key, classify at save time and restrict contact details to the review and operator inbox. | [Migration 004](../backend/app/migrations/004_leads.sql), [service](../backend/app/services/leads.py), [API](../backend/app/api/leads.py), [widget form](../frontend/components/LeadConfirmation.tsx), [operator page](../frontend/app/operator/leads/page.tsx), [inbox](../frontend/components/LeadInbox.tsx), [tests](../tests/test_leads.py) and [walkthrough](walkthrough.md) | 5 M4 and 17 earlier cases passed in 21.54 seconds |
 | 3 · M5 | Build evaluations, cost reporting and deployment rehearsal | GPT-6.3 Astra | Extra High | Pin 39 disjoint cases, grade exact evidence and writes, isolate synthetic activity, separate costs by purpose and restore an encrypted SQLite snapshot to a new volume. | [Migration 005](../backend/app/migrations/005_evals_usage.sql), [evaluation service](../backend/app/services/evals.py), [usage service](../backend/app/services/usage.py), [runs API](../backend/app/api/evals.py), [metrics API](../backend/app/api/metrics.py), [CLI](../backend/app/cli.py), [suite](../tests/fixtures/support-v1.json), [dashboard](../frontend/app/operator/dashboard/page.tsx), [evaluation tests](../tests/test_evals.py), [release tests](../tests/test_release.py) and [walkthrough](walkthrough.md) | 7 M5 cases and 22 earlier cases passed in 111.99 seconds |
 | 4 | Verify M1–M5 and recheck both repairs | GPT-6.3 Astra | Extra High | Require complete, consistent evidence. Mask pasted numbers in the browser and on the server. Keep the frozen suite separate. | [Initial audit](#stage-4-verification), [repair results](#stage-4-repair-verification), [regressions](../tests/test_verification.py), [walkthrough](walkthrough.md#stage-4-repairs) | 29/29 original and 33/33 new checks passed. Both reported blockers closed locally. |
+| 5 | Ship the release package | GPT-6.3 Astra | Extra High | Document a local pilot, conditional free cloud hosting and rollback. Separate measured results from human approval. | [README](../README.md), [deployment](deployment.md), [review sheet](human-review.md), [release checklist](release-checklist.md), [walkthrough](walkthrough.md) and [release evidence](#stage-5-release-package) | 62/62 passed in 233.65 seconds. Local rehearsal passed. Human review and target-host verification pending. |
 
 ## M1 verification · 16 December 2026
 
@@ -232,3 +233,20 @@ backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests/test_
 ### Remaining release checks
 
 The [release plan](02-plan.md) still requires a person to compare held-out answers with their sources and a smoke test on the intended host. The verifier uses language rules and can still escalate unfamiliar phrasing. Masking protects new writes and reads of older history. This verification did not rewrite existing databases or backups. Review any records retained before the repair when preparing an existing installation for release.
+
+## Stage 5 release package
+
+**17 December 2026 · Ship · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+**Status.** Documentation package prepared against application revision `f357b25`. Local checks passed. No public deployment or production approval is recorded.
+
+| Check | Evidence recorded for Stage 5 |
+| --- | --- |
+| Setup and build | Windows, Python 3.12.1, SQLite 3.43.1 with FTS5 and Node.js 26.14.0. The offline locked environment check found no changes. MiniLM cache verification, Next.js production export, ESLint, TypeScript, Ruff checks and formatting passed. Existing dependencies and model files were used. |
+| Combined pytest run | 62/62 passed, zero failed or skipped in 233.65 seconds. The 29 original tests and 33 added checks include all nine audit questions in each mode. |
+| Frozen evaluation within M5 | 39/39 cases passed in 135.88 seconds. All 20 answers were correct and all 20 claims supported. All 10 required handoffs were saved. Five confirmed leads were each saved once and four unconfirmed attempts created zero leads. |
+| Local inference | 53 MiniLM calls and 22 Qwen3-1.7B calls, zero failed calls and $0 model fees. Median answer time was 5.834 seconds. The nearest-rank 95th percentile was 6.669 seconds. Hardware, electricity and connectivity are excluded. |
+| Local smoke test and recovery | A temporary SQLite database and a loopback Uvicorn instance served the staff pages, embed script and widget. Both staff roles authenticated. Publishing the Atlas FAQ produced the cited monthly answer and a missing-evidence case for annual pricing. A separate encrypted restore retained the citation and handoff. |
+| Human review preparation | A separate MiniLM-only replay produced 20 answers with matching opened quotes, 10 handoffs and nine lead outcomes in disposable databases. The [worksheet](human-review.md) contains synthetic outputs and links to the frozen evidence. Its review fields are blank. |
+
+**Release decision pending.** Complete the [review and release checklist](release-checklist.md) for the intended build and model mode. Verify the actual host, storage, secrets, HTTPS if public, and scheduled off-host backups. The [deployment guide](deployment.md) describes a conditional cloud path. Account eligibility, capacity, costs on that account and recovery on the target host remain unverified.
