@@ -80,15 +80,20 @@ def _decide(db: sqlite3.Connection, config: Settings, data: ChatInput, question:
         (data.conversation_id,),
     ).fetchone()
     following = last is not None and last["outcome"] == "clarify" and not last["proposed_tool"]
-    query = f"{redact_contacts(last['question'])}\n{question}" if following else question
-    decision = Decision(query)
+    decision = Decision(question)
     try:
-        if leads.FOLLOW_UP.search(question) and not re.search(
-            r"\b(?:no|not|never|don['’]t)\b", question, re.IGNORECASE
-        ):
-            if models.propose_follow_up(question, config.chat_model_port):
-                return Decision(question, clarify=True, offer_form=True)
-            return Decision(question, reason="ambiguous")
+        request = leads.FOLLOW_UP.search(question)
+        if request and not re.search(r"\b(?:no|not|never|don['’]t)\b", question, re.IGNORECASE):
+            decision.offer_form = models.propose_follow_up(question, config.chat_model_port)
+            support = leads.support_question(question, request)
+            if not support:
+                if decision.offer_form:
+                    return Decision(question, clarify=True, offer_form=True)
+                return Decision(question, reason="ambiguous")
+            decision.question = support
+        if following:
+            decision.question = f"{redact_contacts(last['question'])}\n{decision.question}"
+        query = decision.question
         result = hybrid.retrieve(db, query, now=config.now())
         decision.hits, decision.confidence = result.hits, result.confidence
         if any(citations.unsafe(h.section + " " + h.body) for h in result.hits):
@@ -96,7 +101,7 @@ def _decide(db: sqlite3.Connection, config: Settings, data: ChatInput, question:
         elif not result.hits:
             decision.reason = "missing"
         elif _needs_plan(query, result.hits):
-            if following:
+            if following or request:
                 decision.reason = "ambiguous"
             else:
                 decision.clarify = True
@@ -174,7 +179,7 @@ def _commit(
             if reason == "requested"
             else REASONS[reason] + " I saved your question for a person to review."
         )
-    elif decision.offer_form:
+    elif decision.clarify and decision.offer_form:
         outcome, reply = (
             "clarify",
             "How should we reach you? Review and confirm your follow-up request in the form.",

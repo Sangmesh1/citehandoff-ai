@@ -79,7 +79,9 @@ Prepare [Chromium and the local Qwen files](docs/deployment.md#optional-qwen-and
 .\backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests -v
 ```
 
-The suite combines the [62 baseline checks](docs/evidence-pack.md#stage-4-repair-verification), [10 SaaS checks](docs/evidence-pack.md#saas-verification) and [11 account checks](docs/evidence-pack.md#account-verification). The 39 frozen examples run inside M5. The [walkthrough](docs/walkthrough.md) explains the decisions behind each stage.
+The suite covers the [62 baseline checks](docs/evidence-pack.md#stage-4-repair-verification), [10 SaaS checks](docs/evidence-pack.md#saas-verification), [11 account checks](docs/evidence-pack.md#account-verification) and subsequent [browser and retrieval regressions](docs/walkthrough.md#live-browser-fixes). The 39 frozen examples run inside M5.
+
+For the separate development proxy check, keep FastAPI running on `127.0.0.1:8000` and start `npm --prefix frontend run dev` on port 3000. From another terminal at the repository root, run `node --test tests/dev-api.test.mjs`. It checks pricing and an invalid workspace with automatic redirects disabled. Neither request saves data.
 
 ## Zero-fee deployment
 

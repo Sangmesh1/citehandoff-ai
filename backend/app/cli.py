@@ -24,12 +24,15 @@ def _cipher() -> Fernet:
 
 
 def _validate(db: sqlite3.Connection) -> None:
+    # Version 5 has the same columns as 6 and a stricter turn constraint.
+    # Keep existing snapshots recoverable. Startup migrates the restored copy.
     if (
-        db.execute("PRAGMA user_version").fetchone()[0] != len(MIGRATIONS)
+        db.execute("PRAGMA user_version").fetchone()[0] not in (5, len(MIGRATIONS))
         or db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]
         or db.execute("PRAGMA foreign_key_check").fetchone() is not None
     ):
         raise ValueError("Snapshot integrity, schema version or foreign keys failed verification.")
+    db.execute("SELECT proposed_tool FROM turns LIMIT 0")
     for table in ("source_versions", "citations", "leads", "eval_runs", "usage_events"):
         db.execute(f"SELECT 1 FROM {table} LIMIT 0")
 

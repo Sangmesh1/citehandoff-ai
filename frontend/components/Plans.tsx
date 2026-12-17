@@ -42,7 +42,10 @@ export function useCatalog() {
     const controller = new AbortController();
     api<Catalog>(`/pricing?region=${region}`, { signal: controller.signal }, "")
       .then(data => { if (!controller.signal.aborted) { setResult(data); setFailed(undefined); } })
-      .catch(reason => { if (!controller.signal.aborted && !isAbortError(reason)) setFailed(region); });
+      .catch(reason => {
+        if (controller.signal.aborted || isAbortError(reason)) return;
+        setFailed(region);
+      });
     return () => controller.abort();
   }, [region, version]);
 

@@ -3,9 +3,10 @@
 import { ArrowRight, Eye, EyeOff, LockKeyhole, ShieldCheck, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { Session } from "@/lib/contracts";
 import { setSession } from "@/lib/session";
+import { staffDestination } from "@/lib/staffRoute";
 
 function SourceIllustration() {
   return (
@@ -77,12 +78,12 @@ export default function SignIn({ compact = false, onBusyChange }: SignInProps) {
       });
       setSession({ ...session, username: session.username ?? username });
       const next = new URLSearchParams(window.location.search).get("next");
-      const operator = next === "/operator/dashboard/" || next === "/operator/leads/" ? next : "/operator/handoffs/";
-      const home = session.role === "operator" ? operator : "/admin/sources/";
-      router.replace(next === "/settings/" ? next : home);
+      router.replace(staffDestination(session.role, next));
     } catch (problem) {
-      setSession(null);
-      setError(describe(problem));
+      if (!isAbortError(problem)) {
+        setSession(null);
+        setError(describe(problem));
+      }
       setBusy(false);
       onBusyChange?.(false);
     }

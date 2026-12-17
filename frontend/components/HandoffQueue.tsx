@@ -45,6 +45,7 @@ function CaseReview({id, operator, refresh, changed}: {
       });
       changed(status);
     } catch (problem) {
+      if (isAbortError(problem)) return;
       setError(describe(problem));
       refresh();
     } finally {

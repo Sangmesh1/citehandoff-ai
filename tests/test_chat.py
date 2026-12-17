@@ -99,6 +99,120 @@ def stopped(response):
     return data["handoff_id"]
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Does Studio include Saturday support? Call me at +1 202 555 0143.",
+        "Email me at visitor@example.org. Does Studio include Saturday support?",
+        "Does Studio include Saturday support and please email me",
+    ],
+)
+def test_follow_up_keeps_supported_question(client, admin, db, message):
+    _, passage = publish(client, admin)
+    visitor = start(client)
+    response = send(client, visitor, message, "combined")
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["outcome"] == "answer", result
+    assert result["proposed_tool"] == "prepare_lead"
+    assert [c["passage_id"] for c in result["citations"]] == [passage]
+    assert send(client, visitor, message, "combined").json() == result
+    assert db.execute("SELECT count(*) FROM leads").fetchone()[0] == 0
+    stored = db.execute("SELECT question FROM turns").fetchone()[0]
+    assert "visitor@" not in stored and "0143" not in stored
+
+
+def test_declining_follow_up_tool_still_checks_the_question(
+    client, admin, db, monkeypatch
+):
+    publish(client, admin)
+    monkeypatch.setattr(models, "propose_follow_up", lambda *_: False)
+    visitor = start(client)
+    result = send(
+        client, visitor, "Does Studio include Saturday support? Email me."
+    ).json()
+    assert result["outcome"] == "answer" and "proposed_tool" not in result
+    assert result["citations"][0]["quote"] == HOURS
+    assert db.execute("SELECT count(*) FROM leads").fetchone()[0] == 0
+
+
+def test_follow_up_keeps_unanswered_question_and_confirmation(page, db):
+    page.goto("/widget/")
+    page.get_by_label("Your question").fill(
+        "Do you offer overnight emergency help? Call me at +1 202 555 0143."
+    )
+    page.get_by_role("button", name="Send message").click()
+    form = page.get_by_role("dialog", name="Follow-up request", exact=True)
+    expect(form).to_be_visible()
+    expect(form.get_by_label("Email address")).to_have_value("")
+    form.get_by_label("Email address").fill("visitor@example.org")
+    form.get_by_label("Your request").fill("Emergency support")
+    form.get_by_role("button", name="Review request").click()
+    confirm = form.get_by_role("button", name="Confirm and save")
+    expect(confirm).to_be_visible()
+    assert db.execute("SELECT count(*) FROM leads").fetchone()[0] == 0
+    case, question = db.execute(
+        "SELECT h.id, t.question FROM handoffs h JOIN turns t ON h.turn_id=t.id"
+    ).fetchone()
+    assert "overnight emergency" in question and "0143" not in question
+    confirm.click()
+    expect(form.get_by_role("status")).to_contain_text("Request saved")
+    form.get_by_role("button", name="Done").click()
+    expect(page.get_by_role("log")).to_contain_text("Case #" + case[:8])
+    expect(page.get_by_role("log")).not_to_contain_text("0143")
+    assert db.execute("SELECT count(*) FROM leads").fetchone()[0] == 1
+
+
+@pytest.mark.parametrize("entry", ["message", "form"])
+def test_unavailable_workspace_is_terminal(page, live_site, db, entry):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto("/widget/?workspace=missing")
+    with page.expect_response(live_site + "/api/v1/conversations") as attempt:
+        if entry == "message":
+            page.get_by_label("Your question").fill("Is the store open?")
+            page.get_by_role("button", name="Send message").click()
+        else:
+            page.get_by_role("button", name="Request follow-up").click()
+            page.get_by_label("Email address").fill("visitor@example.org")
+            page.get_by_label("Your request").fill("Store hours")
+            page.get_by_role("button", name="Review request").click()
+    assert attempt.value.status == 404
+    assert attempt.value.json()["error"]["code"] == "workspace_not_found"
+    chat = page.get_by_role("main", name="Support chat")
+    expect(chat.get_by_role("alert")).to_contain_text("Workspace unavailable")
+    expect(chat.locator("button, input, dialog, [role=status]")).to_have_count(0)
+    assert db.execute("SELECT count(*) FROM conversations").fetchone()[0] == 0
+    assert not errors
+
+
+def test_aborted_chat_response_unlocks_and_reuses_request_id(page, db):
+    page.add_init_script("""
+        const original = window.fetch;
+        let interrupt = true;
+        window.fetch = async (url, options) => {
+            const response = await original(url, options);
+            if (interrupt && String(url).endsWith("/api/v1/chat")) {
+                interrupt = false;
+                throw new DOMException("signal is aborted without reason", "AbortError");
+            }
+            return response;
+        };
+    """)
+    page.goto("/widget/")
+    question = page.get_by_label("Your question")
+    send_button = page.get_by_role("button", name="Send message")
+    question.fill("Talk to a person")
+    with page.expect_response("**/api/v1/chat"):
+        send_button.click()
+    expect(question).to_be_enabled()
+    expect(question).to_have_value("Talk to a person")
+    expect(page.locator(".error")).to_have_count(0)
+    send_button.click()
+    expect(page.get_by_role("log")).to_contain_text("Case #")
+    assert db.execute("SELECT count(*) FROM handoffs").fetchone()[0] == 1
+
+
 def test_inline_citation_and_access(client, admin, db):
     endpoint, hours = publish(client, admin)
     _, invoices = publish(client, admin, "Invoices", INVOICES)

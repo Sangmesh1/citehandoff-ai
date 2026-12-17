@@ -18,6 +18,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | Final review | Check `997af40` | Codex | Current review (original label) | Verify code hygiene, citations, role checks and the clean tree. | [Submission record](codex-evidence-pack-submission.md#build-history) | 83/83 in 155.65 s. Frozen evaluation 39/39 in 74.80 s. |
 | Live testing | UI cancellation, document splitting and conflict checks | Unrecorded | Unrecorded | Ignore stale UI results, separate topics and compare like prices and policy conditions. | [Fix commit](https://github.com/Sangmesh1/citehandoff-ai/commit/d152afcb400fa74ef4ba743c6b371da582d2bf93), [walkthrough](walkthrough.md) | Five new regressions. 88/88 recorded. |
 | Submission | Verify the pushed revision and compile evidence | GPT-6.3 Astra | Extra High | Separate commit, chat, test and token evidence. | [Codex Evidence Pack](codex-evidence-pack-submission.md), [rerun](#submission-verification) | 88/88 in 169.13 s. Frozen evaluation 39/39 in 76.05 s. |
+| Browser fixes | Resolve seven end-to-end issues | Codex | Unrecorded | Preserve the support question, keep consent separate, isolate plan prices and handle navigation and cancellation safely. | [Migration 006](../backend/app/migrations/006_follow_up_offers.sql), [walkthrough](walkthrough.md#live-browser-fixes), [verification](#live-browser-verification) | 100/100 pytest, 39/39 frozen examples and one separate live proxy test passed. |
 
 ## M1 verification · 16 December 2026
 
@@ -322,3 +323,17 @@ Before this documentation update, local `main`, the tracking branch and the remo
 The new [browser test](../tests/test_account_crud.py) checks for unhandled rejections during navigation. [Upload tests](../tests/test_sources.py) cover splitting long text and PDFs. [Retrieval tests](../tests/test_retrieval.py) distinguish plans, periods and thresholds. Two [verification cases](../tests/test_verification.py) cover the real upload-to-citation path and policy exceptions. These bring the previous 83 checks to **88/88 passed, zero failures or skips in 169.13 seconds**. The production export, ESLint, TypeScript, Ruff lint and formatting passed.
 
 The evaluation inside M5 passed **39/39** in 76.05 seconds. All 20 answers were correct and supported, all 10 required cases were handed off, five confirmed leads were saved once each and no unconfirmed attempt saved a lead. Across the 20 answers, median latency was 3.2745 s and nearest-rank p95 was 3.548 s. MiniLM made 53 calls with 785 input tokens. Qwen made 22 calls with 6,058 input and 153 output tokens. No calls failed. Local model fees were $0. These application measurements are separate from the [Codex session counters](codex-evidence-pack-submission.md#token-accounting).
+
+## Live browser verification
+
+**17 December 2026.** The original 88 tests and 12 new cases passed together in **196.46 seconds** with no failures or skips. The static export, ESLint, TypeScript and both Ruff checks passed. The frozen evaluation inside pytest passed **39/39** in 78.62 seconds with 20 supported answers, 10 required handoffs, five confirmed leads saved exactly once and zero saves from four unconfirmed attempts. Local inference fees were $0.
+
+| Area | Evidence |
+| --- | --- |
+| Development requests | The separate [Node test](../tests/dev-api.test.mjs) received 200 for pricing and 404 for a missing workspace through Next.js, with redirect following disabled. |
+| Chat and consent | [Chat tests](../tests/test_chat.py) cover two ways to encounter an unavailable workspace, mixed questions in either order, a declined tool suggestion, and replay after an interrupted case response. [Lead tests](../tests/test_leads.py) locate the same named dialog across editing, review, retry and receipt. |
+| Navigation and cancellation | [Chromium tests](../tests/test_account_crud.py) switch roles, check the exact sign-out URL, ignore forwarded cancellation errors and surface timeouts. |
+| PDF prices | [Upload checks](../tests/test_sources.py) inspect individual passages. [Citation checks](../tests/test_verification.py) exclude the other plan’s price after publishing. |
+| Upgrade | A [restore test](../tests/test_release.py) recovered a version 5 offer through the new migration. The local restart upgraded the default database and ten registered workspaces. Stored rows matched across those databases and the separate directory. Integrity and foreign-key checks passed. |
+
+The live browser check used the development proxy for pricing and invalid workspaces. During two Fast Refresh cycles with delayed pricing, the latest region stayed selected. Chromium reported no page errors, console errors or unhandled rejections. Staff, chat and lead writes used an isolated FastAPI database. These checks cover the local installation. The [target-host checklist](release-checklist.md#target-host) remains open.

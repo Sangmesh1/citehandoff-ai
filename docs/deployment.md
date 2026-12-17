@@ -10,6 +10,8 @@ Follow the [Windows quick start](../README.md#run-locally-on-windows). One Uvico
 
 Set variables in the server process environment before starting FastAPI. Use the same database path for staff creation, migration and backup. Never put secrets in browser settings, Git or logs.
 
+**Upgrading from schema 5.** Take a [backup of all workspaces](#backup-and-rollback) before restarting FastAPI. Startup applies [migration 006](../backend/app/migrations/006_follow_up_offers.sql) to the default database and registered workspaces. It requires SQLite 3.35 or later for `DROP COLUMN`. The CLI can still restore encrypted version 5 snapshots to a fresh path. The new PDF splitting rules apply during upload. To separate prices in an existing PDF, upload it as a new version, check the preview and publish it.
+
 | Variable | Use |
 | --- | --- |
 | `CITEHANDOFF_DB` | Absolute database path. Defaults to `backend/data/citehandoff.db`. |

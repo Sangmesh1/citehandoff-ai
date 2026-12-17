@@ -1,6 +1,6 @@
 import { Clock3, ShieldAlert } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { Account, DeletionReceipt } from "@/lib/contracts";
 
 const phrase = "DELETE WORKSPACE";
@@ -31,10 +31,11 @@ export default function DeletionRequest({ account, submitted }: Props) {
       dialog.current?.close();
       submitted(receipt);
     } catch (problem) {
+      setBusy(false);
+      if (isAbortError(problem)) return;
       const password = form.querySelector<HTMLInputElement>("input[type=password]");
       if (password) password.value = "";
       setError(describe(problem));
-      setBusy(false);
     }
   }
 

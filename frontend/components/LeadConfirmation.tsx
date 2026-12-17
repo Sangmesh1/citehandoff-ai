@@ -2,7 +2,7 @@
 
 import { ArrowRight, Check, CircleCheck, Mail, MailPlus, Phone, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { api, ApiError, describe } from "@/lib/api";
+import { api, ApiError, describe, isAbortError } from "@/lib/api";
 import type { LeadFields, LeadPreview, LeadReceipt, Visitor } from "@/lib/contracts";
 
 type Props = {
@@ -52,6 +52,7 @@ export default function LeadConfirmation({ conversation, close, restart }: Props
       setReview(result);
       setDraft({contact_method: result.contact_method, contact_value: result.contact_value, request: result.request});
     } catch (problem) {
+      if (isAbortError(problem)) return;
       if (problem instanceof ApiError && problem.status === 401) setExpired(true);
       setError(problem instanceof ApiError && problem.status === 422
         ? `Check the ${email ? "email address" : "phone number"} and request, then try again.`
@@ -76,6 +77,7 @@ export default function LeadConfirmation({ conversation, close, restart }: Props
       setReview(null);
       setDraft(empty);
     } catch (problem) {
+      if (isAbortError(problem)) return;
       if (problem instanceof ApiError && problem.status === 422) {
         edit();
         setError("The review has expired or changed. Please review your details again.");
@@ -96,12 +98,12 @@ export default function LeadConfirmation({ conversation, close, restart }: Props
   }
 
   return (
-    <dialog ref={dialog} className="lead-dialog" aria-labelledby="lead-title"
+    <dialog ref={dialog} className="lead-dialog" aria-label="Follow-up request"
       onCancel={(event) => { event.preventDefault(); if (!busy) close(); }}>
       {receipt ? (
         <div className="lead-receipt" role="status">
           <CircleCheck size={38} />
-          <h2 id="lead-title">Request saved</h2>
+          <h2>Request saved</h2>
           <p>Support can now see your follow-up request.</p>
           <strong>Reference #{receipt.lead_id.slice(0, 8)}</strong>
           <button className="primary" onClick={close}>Done</button>
@@ -109,7 +111,7 @@ export default function LeadConfirmation({ conversation, close, restart }: Props
       ) : (
         <>
           <div className="panel-heading">
-            <h2 id="lead-title"><MailPlus size={19} />{review ? "Review request" : "Request follow-up"}</h2>
+            <h2 aria-live="polite" aria-atomic="true"><MailPlus size={19} />{review ? "Review request" : "Request follow-up"}</h2>
             <button className="quiet" disabled={busy} onClick={close}>{retry ? "Close" : "Cancel"}</button>
           </div>
           {error && <p className="error" role="alert">{error}</p>}

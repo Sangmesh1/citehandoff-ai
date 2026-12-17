@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 from app import cli
-from app.db import connect
+from app.db import MIGRATIONS, connect
 from app.main import create_app
 from app.services import usage
 from cryptography.fernet import Fernet, InvalidToken
@@ -96,6 +96,33 @@ def test_static_build_and_dashboard_in_browser(
     apply.click()
     expect(costs.get_by_role("alert")).to_contain_text("end date after")
     assert db.execute("SELECT COUNT(*) FROM leads").fetchone()[0] == 0
+
+
+def test_upgrade_follow_up_offers_from_v5_backup(settings, tmp_path, monkeypatch):
+    snapshot = tmp_path / "prior.enc"
+    recovered = tmp_path / "recovered.db"
+    monkeypatch.setenv("CITEHANDOFF_BACKUP_KEY", Fernet.generate_key().decode())
+    with closing(connect(settings.db_path)) as old, old:
+        for migration in MIGRATIONS[:5]:
+            old.executescript(migration.read_text(encoding="utf-8"))
+        old.execute("INSERT INTO conversations VALUES ('v','digest','later','now')")
+        old.execute(
+            """INSERT INTO turns VALUES
+               ('t','v','r','hash','Call me','clarify','Review',NULL,'now','prepare_lead')"""
+        )
+    cli.backup(settings.db_path, snapshot)
+    cli.restore(snapshot, recovered)
+    with (
+        TestClient(create_app(replace(settings, db_path=recovered))),
+        closing(connect(recovered)) as db,
+    ):
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert (
+            db.execute("SELECT proposed_tool FROM turns").fetchone()[0]
+            == "prepare_lead"
+        )
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        assert db.execute("SELECT count(*) FROM leads").fetchone()[0] == 0
 
 
 def test_restore_snapshot_and_replay(

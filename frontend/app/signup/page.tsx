@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import Landscape from "@/components/Landscape";
 import { amount, useCatalog } from "@/components/Plans";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { Session } from "@/lib/contracts";
 import { setSession } from "@/lib/session";
 import "@/components/public.css";
@@ -42,7 +42,7 @@ export default function Signup() {
       setSession({ ...session, username });
       router.replace("/admin/sources/");
     } catch (error) {
-      setProblem(describe(error));
+      if (!isAbortError(error)) setProblem(describe(error));
       setBusy(false);
     }
   }

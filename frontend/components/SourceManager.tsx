@@ -4,11 +4,10 @@ import {
   BookOpen, ChevronDown, ChevronRight, CircleHelp, CloudUpload, FileText, Layers,
   CheckCircle2, Plus, X,
 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import StaffHeader from "./StaffHeader";
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { api, describe, isAbortError } from "@/lib/api";
-import { setSession, useSession } from "@/lib/session";
+import { useStaffRoute } from "@/lib/staffRoute";
 import type { Draft, Preview, Publication, Source, SourceList } from "@/lib/contracts";
 
 function DraftEditor({ parent, onCancel, onSave }: {
@@ -68,7 +67,7 @@ function DraftEditor({ parent, onCancel, onSave }: {
       setFile(null);
       onSave({ ...draft, title: metadata.title, expires_at });
     } catch (problem) {
-      setError(describe(problem));
+      if (!isAbortError(problem)) setError(describe(problem));
     } finally {
       setBusy(false);
     }
@@ -177,6 +176,7 @@ function SourcePreview({ source, onRevise, canPublish, onChange, refresh }: {
       });
       onChange(result);
     } catch (reason) {
+      if (isAbortError(reason)) return;
       setError(describe(reason));
       refresh();
     } finally {
@@ -233,8 +233,6 @@ function SourcePreview({ source, onRevise, canPublish, onChange, refresh }: {
 }
 
 export default function SourceManager() {
-  const router = useRouter();
-  const staff = useSession();
   const [sources, setSources] = useState<Source[]>([]);
   const [selection, select] = useState<string | null>(null);
   const [parent, setParent] = useState<Source | null>(null);
@@ -244,15 +242,13 @@ export default function SourceManager() {
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
+  const { staff, signOut } = useStaffRoute(setError, "admin");
   const [generation, refresh] = useReducer((count: number) => count + 1, 0);
   const editor = useRef<HTMLDivElement>(null);
   const selected = sources.find((source) => source.version_id === selection) ?? sources[0];
 
   useEffect(() => {
-    if (!staff || staff.role !== "admin") {
-      router.replace("/login/?next=/admin/sources/");
-      return;
-    }
+    if (staff?.role !== "admin") return;
     const controller = new AbortController();
     async function load() {
       const items: Source[] = [];
@@ -283,18 +279,9 @@ export default function SourceManager() {
       window.clearInterval(timer);
       window.removeEventListener("focus", refresh);
     };
-  }, [router, staff, pages, generation]);
+  }, [staff, pages, generation]);
 
   if (staff?.role !== "admin") return null;
-
-  async function signOut() {
-    try {
-      await api("/sessions/current", { method: "DELETE" });
-      setSession(null);
-    } catch (reason) {
-      setError(describe(reason));
-    }
-  }
 
   function saved(draft: Source) {
     setParent(null);

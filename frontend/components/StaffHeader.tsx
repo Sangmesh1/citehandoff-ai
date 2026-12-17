@@ -17,7 +17,7 @@ export default function StaffHeader({ staff, signOut }: Props) {
         <span>{staff.role === "admin" ? "Admin" : "Operator"}</span>
       </span>
       <Link className="settings-link" href="/settings/" prefetch={false} aria-label="Account settings"
-        aria-current={path === "/settings/" ? "page" : undefined}>
+        aria-current={path === "/settings/" || path === "/settings" ? "page" : undefined}>
         <Settings size={18} /><span>Settings</span>
       </Link>
       <button className="quiet" onClick={signOut}><LogOut size={17}/> Sign out</button>

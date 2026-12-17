@@ -8,8 +8,15 @@ export class ApiError extends Error {
 }
 
 export function isAbortError(error: unknown): boolean {
-  return (error instanceof Error || (typeof DOMException !== "undefined" && error instanceof DOMException))
-    && error.name === "AbortError";
+  // Fast Refresh can forward a DOMException across realms or retain only its message.
+  if (error instanceof ApiError) return false;
+  if (error && typeof error === "object" && "name" in error) {
+    if (error.name === "AbortError") return true;
+    if (error.name === "TimeoutError") return false;
+  }
+  const message = error && typeof error === "object" && "message" in error ? error.message : error;
+  return typeof message === "string" &&
+    /^(?:AbortError(?:\s*:.*)?|signal is aborted without reason\.?)$/i.test(message.trim());
 }
 
 function abortReason(signal: AbortSignal): Error {
@@ -63,7 +70,10 @@ export async function api<T>(path: string, options: RequestInit = {}, visitorTok
     if (signal?.aborted) throw abortReason(signal);
     if (response.status === 401 && session && session === getSession()) setSession(null);
     if (!response.ok) {
-      const problem: ErrorResponse | null = await response.json().catch(() => null);
+      const problem: ErrorResponse | null = await response.json().catch(error => {
+        if (isAbortError(error)) throw error;
+        return null;
+      });
       throw new ApiError(problem?.error?.message || "Request failed. Please try again.", response.status);
     }
     if (response.status === 204) return undefined as T;

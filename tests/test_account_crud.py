@@ -347,6 +347,56 @@ def test_operator_settings_on_mobile(page, password):
     expect(page.get_by_role("heading", name="Staff sign in")).to_be_visible()
 
 
+def test_staff_role_routes_and_explicit_sign_out(page, live_site, password):
+    # Login via an incompatible return URL, then navigate in-app to keep the session.
+    page.goto("/login/?next=/operator/leads/")
+    for role, wrong, home in [
+        ("admin", "Handoff queue", "/admin/sources/"),
+        ("operator", "Admin sources", "/operator/handoffs/"),
+    ]:
+        login_page(page, role, password)
+        expect(page).to_have_url(live_site + home)
+        page.locator(".wordmark").click()
+        page.locator("#staff").get_by_role("link", name=wrong).click()
+        expect(page).to_have_url(live_site + home)
+        page.get_by_role("link", name="Account settings").click()
+        expect(page.get_by_label("Display name")).to_have_value(role)
+        page.get_by_role("button", name="Sign out").click()
+        expect(page).to_have_url(live_site + "/login/")
+
+
+def test_pricing_ignores_forwarded_aborts_but_shows_real_failures(page):
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.add_init_script("""
+        const original = window.fetch;
+        window.fetch = async (url, options) => {
+            const region = String(url).split("/pricing?region=")[1];
+            if (region === "US") throw { name: "AbortError" };
+            if (region === "GB") throw Error("signal is aborted without reason");
+            if (region === "EU") throw new DOMException("Request timed out", "TimeoutError");
+            return original(url, options);
+        };
+    """)
+    page.goto("/")
+    pricing = page.locator("#pricing")
+    expect(pricing).to_contain_text("Free Pilot")
+    selector = pricing.get_by_label("Pricing region")
+    for region in ("US", "GB"):
+        selector.select_option(region)
+        expect(pricing).to_contain_text("Loading prices")
+        # Let the failed promise and the next React render finish.
+        page.evaluate(
+            "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
+        )
+        expect(pricing).not_to_contain_text("Pricing unavailable")
+    selector.select_option("EU")
+    expect(pricing).to_contain_text("Pricing unavailable")
+    selector.select_option("IN")
+    expect(pricing).to_contain_text("Free Pilot")
+    assert not errors
+
+
 def test_abort_cleanup_leaves_no_unhandled_rejections_or_errors(
     page, live_site, password
 ):

@@ -424,3 +424,25 @@ Upload a one-page PDF with **Starter plan costs $29 per month, or $290 per year.
 We checked that the local and pushed copies of `main` both pointed to `d152afc`, then rebuilt the site and reran all tests. The earlier 83 checks and five new checks passed together in 169.13 seconds. The 39 evaluation examples ran inside one of those tests and took 76.05 seconds. Local model fees were $0. The UI can stop waiting for an outdated result while the underlying request finishes. Cancelling a screen does not undo a server action.
 
 The [Codex Evidence Pack](codex-evidence-pack-submission.md) connects the commits, recorded conversations and test results. It distinguishes local inference from Codex usage and flags unavailable records. Human review and testing on the intended host remain open.
+
+## Live browser fixes
+
+### A support question and a callback can arrive together
+
+A visitor might ask “Do you offer overnight emergency help? Call me.” The old chat opened a form and dropped the question. Now [chat](../backend/app/services/chat.py) searches for the support question with contact details masked. It returns a verified citation or saves a case. The visitor can close the form and still see the answer or case number. A simple “Please email me” still opens the form directly.
+
+SQLite used to allow a form offer only on a clarification. [Migration 006](../backend/app/migrations/006_follow_up_offers.sql) lets a saved answer or handoff carry the same offer on retry. Only the reviewed and confirmed form can save a lead. The dialog keeps the accessible name **Follow-up request** while its heading and status announce each step.
+
+### Clear outcomes for visitors and staff
+
+- A missing workspace ends chat with **Workspace unavailable**, including when the first action was a follow-up. A temporary server failure still offers a retry.
+- Cancelling an outdated request during navigation or a refresh stays quiet. A timeout still reports a problem. If a chat response was cancelled after a case was saved, resending the same message reuses its request ID.
+- Explicit sign-out goes to `/login/`. Someone opening a link outside their role returns to Sources as an admin or Handoffs as an operator. Both roles can still open their own settings.
+- In development, API requests go directly to FastAPI without a trailing-slash redirect. The exported site still uses directory paths such as `/settings/`.
+- A PDF listing Starter and Pro on consecutive priced lines now produces two passages. Starter’s monthly and annual prices stay together. Wrapped alternatives, conditions and question-and-answer blocks stay attached. Existing published versions keep their original citations until an admin [uploads and approves a replacement](deployment.md#local-pilot).
+
+### How we checked the fixes
+
+All **100 pytest tests** passed, including 12 new checks. Chromium exercised both roles, both ways to start a chat, the full confirmation dialog and an interrupted response after the case was saved. The frozen evaluation still passed all 39 examples. The separate [development proxy test](../tests/dev-api.test.mjs) checked GET and POST without following redirects.
+
+We restored an encrypted version 5 snapshot in a test database before upgrading the local server. After restart we compared every stored row with its pre-upgrade value. The contents matched, and the integrity and foreign-key checks passed. See the [verification record](evidence-pack.md#live-browser-verification) for the test breakdown.

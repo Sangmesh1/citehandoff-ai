@@ -2,7 +2,7 @@
 
 import { ArrowUp, ArrowUpRight, FileText, Headphones, MailPlus, MessagesSquare, RotateCcw, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
-import { api, ApiError, describe } from "@/lib/api";
+import { api, ApiError, describe, isAbortError } from "@/lib/api";
 import { redactContacts } from "@/lib/contacts";
 import type { Citation, Turn, Visitor } from "@/lib/contracts";
 import CitationPanel from "./CitationPanel";
@@ -44,30 +44,46 @@ export default function ChatWidget({ showcase = false }: { showcase?: boolean })
   const [pending, setPending] = useState<Request | null>(null);
   const [failure, setFailure] = useState("");
   const [expired, setExpired] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
   const [followUp, setFollowUp] = useState(false);
   const [source, setSource] = useState<{turn: string; citation: Citation; token: string} | null>(null);
   const visitor = useRef<Visitor | null>(null);
+  const interrupted = useRef<Request | null>(null);
   const busy = useRef(false);
   const timeline = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const log = timeline.current!;
+    const log = timeline.current;
+    if (!log) return;
     log.scrollTop = log.scrollHeight;
     if (ready && !pending && (!showcase || history.length)) input.current?.focus({preventScroll:true});
   }, [ready, pending, history, failure, showcase]);
 
   async function conversation() {
     const workspace = showcase ? null : new URLSearchParams(window.location.search).get("workspace");
-    visitor.current ??= await api<Visitor>("/conversations", {
-      method:"POST", body:"{}",
-      headers:workspace === null ? {} : {"X-CiteHandoff-Workspace":workspace},
-    }, "");
+    try {
+      visitor.current ??= await api<Visitor>("/conversations", {
+        method:"POST", body:"{}",
+        headers:workspace === null ? {} : {"X-CiteHandoff-Workspace":workspace},
+      }, "");
+    } catch (error) {
+      // The same first request can come from the composer or the follow-up form.
+      if (error instanceof ApiError && error.status === 404) {
+        setPending(null);
+        setFollowUp(false);
+        setUnavailable(true);
+      }
+      throw error;
+    }
     return visitor.current;
   }
 
-  async function send(request: Request) {
+  async function send(next: Request) {
     if (busy.current) return;
+    // A cancelled response may already have committed a case. Resend the same ID.
+    const request = interrupted.current?.message === next.message ? interrupted.current : next;
+    interrupted.current = null;
     busy.current = true;
     setPending(request);
     setFailure("");
@@ -81,6 +97,12 @@ export default function ChatWidget({ showcase = false }: { showcase?: boolean })
       if (result.proposed_tool === "prepare_lead") setFollowUp(true);
       setPending(null);
     } catch (problem) {
+      if (isAbortError(problem)) {
+        interrupted.current = request;
+        setPending(null);
+        setMessage(request.message);
+        return;
+      }
       if (problem instanceof ApiError && problem.status === 401) setExpired(true);
       if (problem instanceof ApiError && [409, 422].includes(problem.status)) {
         setMessage(request.message);
@@ -100,6 +122,7 @@ export default function ChatWidget({ showcase = false }: { showcase?: boolean })
 
   function restart() {
     visitor.current = null;
+    interrupted.current = null;
     setFollowUp(false);
     setPending(null);
     setFailure("");
@@ -110,6 +133,14 @@ export default function ChatWidget({ showcase = false }: { showcase?: boolean })
 
   const sample = showcase && !history.length && !pending;
   const Frame = showcase ? "section" : "main";
+  if (unavailable) return (
+    <Frame className={showcase ? "chat-widget showcase" : "chat-widget"} aria-label="Support chat">
+      <div className="timeline" role="alert">
+        <h2>Workspace unavailable</h2>
+        <p>This chat is unavailable. Please contact the business directly for help.</p>
+      </div>
+    </Frame>
+  );
   return (
     <Frame className={showcase ? "chat-widget showcase" : "chat-widget"} aria-label="Support chat">
       <header>

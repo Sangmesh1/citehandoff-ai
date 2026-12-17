@@ -11,6 +11,7 @@ from pypdf import PdfReader
 
 from ..api.schemas import FAQ, APIError
 from ..config import MAX_FILE_BYTES
+from .hybrid import named_price_line
 
 TYPES = {
     ".txt": ("txt", {"text/plain"}),
@@ -163,17 +164,21 @@ def _extract_pdf_page_text(page) -> str:
 def _pdf_blocks(text: str) -> list[str]:
     blocks: list[str] = []
     current: list[str] = []
+    has_price_row = False
 
     def flush():
+        nonlocal has_price_row
         joined = "\n".join(current).strip()
         if joined:
             blocks.append(joined)
         current.clear()
+        has_price_row = False
 
     for line in text.splitlines():
         if not line:
             flush()
             continue
+        price_row = not _CONDITION_LINE.match(line) and named_price_line(line)
         if current:
             prev = current[-1]
             in_qa = bool(re.match(r"^(?:q|question)\s*:", current[0], re.IGNORECASE))
@@ -182,12 +187,14 @@ def _pdf_blocks(text: str) -> list[str]:
                 not in_qa
                 and (
                     _PDF_BOUNDARY.match(line)
+                    or (has_price_row and price_row)
                     or (_is_pdf_heading(prev) and not _PDF_BOUNDARY.match(line))
                     or (prev.endswith((".", "!", "?")) and _is_pdf_heading(line))
                 )
             ):
                 flush()
         current.append(line)
+        has_price_row = has_price_row or price_row
     flush()
     return blocks
 

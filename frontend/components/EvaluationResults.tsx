@@ -107,6 +107,7 @@ export default function EvaluationResults({onFinish}: {onFinish: () => void}) {
       setReport({...queued, error_code:null, failures:[], metrics:null});
       refresh();
     } catch (reason) {
+      if (isAbortError(reason)) return;
       setError(describe(reason));
       select("");
       refresh();
@@ -120,7 +121,7 @@ export default function EvaluationResults({onFinish}: {onFinish: () => void}) {
       const page = await api<Runs>(`/evals/runs?cursor=${history?.next_cursor}`);
       setHistory(old => old && ({items:[...old.items, ...page.items],next_cursor:page.next_cursor}));
     } catch (reason) {
-      setError(describe(reason));
+      if (!isAbortError(reason)) setError(describe(reason));
     }
   }
 

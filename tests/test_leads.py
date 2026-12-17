@@ -334,7 +334,7 @@ def test_confirmation_in_browser(page, live_site, client, db, password, sign_in)
 
     page.on("request", observe)
     page.get_by_role("button", name="Request follow-up").click()
-    form = page.get_by_role("dialog")
+    form = page.get_by_role("dialog", name="Follow-up request", exact=True)
     form.get_by_role("button", name="Phone", exact=True).click()
     form.get_by_label("Phone number").fill(PHONE)
     form.get_by_label("Your request").fill("Call about pricing")

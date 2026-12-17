@@ -5,6 +5,7 @@ from io import BytesIO
 import pytest
 from app.config import MAX_FILE_BYTES
 from app.db import MIGRATIONS, connect, migrate
+from app.retrieval.ingest import _pdf_blocks
 from PIL import Image
 from playwright.sync_api import expect
 from reportlab.lib.utils import ImageReader
@@ -60,7 +61,7 @@ def test_migrate_twice_and_check_foreign_keys(settings):
     for _ in range(2):
         migrate(settings.db_path)
         with closing(connect(settings.db_path)) as db:
-            assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+            assert db.execute("PRAGMA user_version").fetchone()[0] == 6
             assert (
                 db.execute("SELECT title FROM sources WHERE id='original'").fetchone()[
                     0
@@ -332,6 +333,18 @@ def test_admin_preview_in_browser(page, password):
     expect(page.get_by_role("button", name="Sign in")).to_be_visible()
 
 
+def test_pdf_price_boundaries_keep_wrapped_terms_and_qa():
+    rows = [
+        "Pricing",
+        "Starter: ₹499 per month\nor ₹4,999 per year.\nOnly if orders exceed ₹100.",
+        "Pro: INR 999 per month.",
+        "Blue mug – €12",
+        "Green mug £14",
+        "Q: What are the choices?\nA: Basic $5\nPremium $10",
+    ]
+    assert _pdf_blocks("\n".join(rows)) == rows
+
+
 def test_pdf_and_text_chunking_keeps_sections_and_limits(client, admin):
     buffer = BytesIO()
     canvas = Canvas(buffer)
@@ -357,10 +370,12 @@ def test_pdf_and_text_chunking_keeps_sections_and_limits(client, admin):
     ).json()
     passages = pdf_preview["passages"]
     assert all(len(p["body"]) <= 1200 for p in passages)
-    assert any(
-        p["section"] == "Page 1 · Pricing & Plans" and "$29" in p["body"]
-        for p in passages
-    )
+    assert [
+        p["body"] for p in passages if p["section"] == "Page 1 · Pricing & Plans"
+    ] == [
+        "Starter plan costs $29 per month or $290 per year.",
+        "Pro plan costs $99 per month or $990 per year.",
+    ]
     assert any(
         p["section"] == "Page 1 · Refund Policy" and "Unopened items" in p["body"]
         for p in passages

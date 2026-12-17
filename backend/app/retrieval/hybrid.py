@@ -224,6 +224,21 @@ def _subject_tokens(text: str) -> frozenset[str]:
     return frozenset(tokens)
 
 
+def named_price_line(line: str) -> bool:
+    """A price with its own subject, excluding thresholds and wrapped alternatives."""
+    price = PRICE.search(line)
+    if not price:
+        return False
+    prefix = line[: price.start()].strip()
+    if _THRESHOLD_PREFIX.search(prefix) or re.match(
+        r"^(?:and|or|but|if|for|with|plus tax|when|otherwise|then|billed|payable)\b",
+        prefix,
+        re.IGNORECASE,
+    ):
+        return False
+    return bool(_subject_tokens(prefix))
+
+
 def _price_mentions(hit: Hit) -> list[tuple[frozenset[str], str | None, tuple[str, Decimal]]]:
     entries: list[tuple[frozenset[str], str | None, tuple[str, Decimal]]] = []
     body = join_wrapped_lines(hit.body)

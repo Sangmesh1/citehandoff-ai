@@ -19,6 +19,7 @@ MIGRATIONS = tuple(
         "003_chat_handoffs.sql",
         "004_leads.sql",
         "005_evals_usage.sql",
+        "006_follow_up_offers.sql",
     )
 )
 

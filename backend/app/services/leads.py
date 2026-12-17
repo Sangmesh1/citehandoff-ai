@@ -29,6 +29,38 @@ FOLLOW_UP = re.compile(
 )
 
 
+def support_question(message: str, request: re.Match[str]) -> str:
+    """Remove just the contact request from an already redacted visitor message."""
+    before = re.sub(
+        r"\b(?:and\s+)?(?:(?:can|could|would|will) you\s+|i(?: would|['’]d)?\s+)?"
+        r"(?:(?:please|kindly)\s*)?$",
+        "",
+        message[: request.start()],
+        flags=re.IGNORECASE,
+    ).strip(" \t\n,;.-")
+    after = re.sub(
+        r"^\s*(?:(?:at|on|via|using)\s+)?\[contact removed\]",
+        "",
+        message[request.end() :],
+        flags=re.IGNORECASE,
+    ).strip(" \t\n,;.?!-")
+    after = re.sub(r"^(?:and|please)\b\s*", "", after, flags=re.IGNORECASE)
+    # A topic or time on its own is still a simple callback request.
+    if (
+        not before
+        and re.fullmatch(
+            r"(?:(?:about|regarding|for) [^.!?\n]+|today|tomorrow|later|back|asap)",
+            after,
+            re.IGNORECASE,
+        )
+        and not re.search(
+            r"\b(?:how|what|when|where|why|which|whether|can you|do you)\b", after, re.IGNORECASE
+        )
+    ):
+        return ""
+    return " ".join(part for part in (before, after) if part)
+
+
 def public_exchange(question: str, reply: str) -> dict[str, str]:
     """Only the redacted conversation fields may enter history or an evaluation example."""
     return {"question": redact_contacts(question), "reply": redact_contacts(reply)}

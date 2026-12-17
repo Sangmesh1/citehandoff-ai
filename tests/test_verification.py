@@ -377,6 +377,7 @@ def test_published_pdf_and_policy_sources_answer_without_false_conflicts(
         [
             ("What is the monthly price of the Starter plan?", "$29"),
             ("What is the annual price of the Starter plan?", "$290"),
+            ("What is the monthly price of the Pro plan?", "$99 per month"),
             ("What is the refund policy?", "Unopened items are refundable"),
             ("What are your support hours?", "9 am to 5 pm"),
             ("Is support open on weekends?", "closed on weekends"),
@@ -388,6 +389,10 @@ def test_published_pdf_and_policy_sources_answer_without_false_conflicts(
         reply = send(question, f"ans-{idx}")
         assert reply["outcome"] == "answer", (question, reply)
         assert expected_snippet in reply["reply"], (question, reply)
+        if "Starter plan" in question:
+            assert "$99" not in reply["reply"]
+        if "Pro plan" in question:
+            assert "$29" not in reply["reply"]
         assert reply["citations"], (question, reply)
         pid = reply["citations"][0]["passage_id"]
         opened = client.get(

@@ -2,14 +2,14 @@
 
 import { ArrowLeft, Building2, Check, Clock3, UserRound } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import DeletionRequest from "@/components/DeletionRequest";
 import StaffHeader from "@/components/StaffHeader";
 import { api, describe, isAbortError } from "@/lib/api";
 import type { Account, DeletionReceipt } from "@/lib/contracts";
 import { markets, planNames } from "@/lib/markets";
-import { getSession, setSession, useSession } from "@/lib/session";
+import { getSession, setSession } from "@/lib/session";
+import { useStaffRoute } from "@/lib/staffRoute";
 import "./settings.css";
 
 function Preferences({ account, saved }: { account: Account; saved: (value: Account) => void }) {
@@ -39,7 +39,7 @@ function Preferences({ account, saved }: { account: Account; saved: (value: Acco
       saved(result);
       setNotice("Changes saved.");
     } catch (problem) {
-      setError(describe(problem));
+      if (!isAbortError(problem)) setError(describe(problem));
     } finally {
       setSaving(false);
     }
@@ -85,23 +85,19 @@ function Preferences({ account, saved }: { account: Account; saved: (value: Acco
 }
 
 export default function SettingsPage() {
-  const staff = useSession();
-  const token = staff?.token;
-  const router = useRouter();
   const [account, setAccount] = useState<Account>();
   const [receipt, setReceipt] = useState<DeletionReceipt>();
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const { staff, signOut } = useStaffRoute(setError, undefined, !!receipt);
+  const token = staff?.token;
 
   useEffect(() => {
     if (receipt) {
       if (token) setSession(null);
       return;
     }
-    if (!token) {
-      router.replace("/login/?next=/settings/");
-      return;
-    }
+    if (!token) return;
     const controller = new AbortController();
     api<Account>("/account", { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setAccount(value); })
@@ -109,16 +105,7 @@ export default function SettingsPage() {
         if (!controller.signal.aborted && !isAbortError(problem)) setError(describe(problem));
       });
     return () => controller.abort();
-  }, [token, router, receipt, retry]);
-
-  async function signOut() {
-    try {
-      await api("/sessions/current", { method: "DELETE" });
-      setSession(null);
-    } catch (problem) {
-      setError(describe(problem));
-    }
-  }
+  }, [token, receipt, retry]);
 
   if (receipt) {
     return (
