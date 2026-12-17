@@ -418,3 +418,9 @@ Upload a one-page PDF with **Starter plan costs $29 per month, or $290 per year.
 
 - Added regression tests across [test_sources.py](../tests/test_sources.py), [test_retrieval.py](../tests/test_retrieval.py), [test_verification.py](../tests/test_verification.py) and [test_account_crud.py](../tests/test_account_crud.py), including a real MiniLM upload-publish-chat flow and a Chromium test that injects an unhandled `window.fetch` listener across rapid region switches and page transitions.
 - Ran `npm --prefix frontend run typecheck`, `npm --prefix frontend run lint`, `npm --prefix frontend run build`, `ruff check`, `ruff format --check`, and the full pytest suite (all 88 tests including Playwright browser flows, real MiniLM embeddings and the 39-case local Qwen evaluation). Also verified the live Next.js dev server (`http://localhost:3000`) and FastAPI backend (`http://127.0.0.1:8000`) together with zero unhandled rejections or error overlays.
+
+### Submission recheck · 17 December 2026
+
+We checked that the local and pushed copies of `main` both pointed to `d152afc`, then rebuilt the site and reran all tests. The earlier 83 checks and five new checks passed together in 169.13 seconds. The 39 evaluation examples ran inside one of those tests and took 76.05 seconds. Local model fees were $0. The UI can stop waiting for an outdated result while the underlying request finishes. Cancelling a screen does not undo a server action.
+
+The [Codex Evidence Pack](codex-evidence-pack-submission.md) connects the commits, recorded conversations and test results. It distinguishes local inference from Codex usage and flags unavailable records. Human review and testing on the intended host remain open.
