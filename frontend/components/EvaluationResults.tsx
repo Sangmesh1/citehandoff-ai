@@ -2,7 +2,7 @@
 
 import { BookOpenCheck, CircleCheck, FlaskConical, Headphones, Play, Quote, UserCheck } from "lucide-react";
 import { useEffect, useReducer, useState } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { Evaluation, Runs, RunStatus } from "@/lib/contracts";
 import CostSummary from "./CostSummary";
 
@@ -65,7 +65,9 @@ export default function EvaluationResults({onFinish}: {onFinish: () => void}) {
     const controller = new AbortController();
     api<Runs>("/evals/runs", {signal: controller.signal})
       .then(list => { if (!controller.signal.aborted) setHistory(list); })
-      .catch(reason => { if (!controller.signal.aborted) setError(describe(reason)); });
+      .catch(reason => {
+        if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
+      });
     return () => controller.abort();
   }, [revision]);
 
@@ -87,7 +89,7 @@ export default function EvaluationResults({onFinish}: {onFinish: () => void}) {
           onFinish();
         }
       } catch (reason) {
-        if (!controller.signal.aborted) setError(describe(reason));
+        if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
       }
     }
     poll();

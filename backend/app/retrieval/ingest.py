@@ -29,6 +29,87 @@ class Document:
     passages: list[tuple[str, str]]
 
 
+MAX_PASSAGE_CHARS = 1200
+_PDF_BOUNDARY = re.compile(
+    r"^(?:(?:q|question)\s*:|[-*•]|\d+[.)]\s)",
+    re.IGNORECASE,
+)
+_CONDITION_LINE = re.compile(
+    r"^(?:exceptions?\b|except\b|unless\b|excluding\b|however\b|only if\b|conditions?\b|does not apply\b)",
+    re.IGNORECASE,
+)
+
+
+def _split_passage(body: str, limit: int = MAX_PASSAGE_CHARS) -> list[str]:
+    if len(body) <= limit:
+        return [body]
+    chunks: list[str] = []
+    current = ""
+    for line in body.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = [line] if len(line) <= limit else re.split(r"(?<=[.!?])\s+", line)
+        for part in parts:
+            part = part.strip()
+            if not part:
+                continue
+            if len(part) > limit:
+                if current:
+                    chunks.append(current)
+                    current = ""
+                start = 0
+                length = len(part)
+                while length - start > limit:
+                    cut = part.rfind(" ", start, start + limit + 1)
+                    if cut <= start:
+                        cut = start + limit
+                    piece = part[start:cut].strip()
+                    if piece:
+                        chunks.append(piece)
+                    start = cut
+                    while start < length and part[start] == " ":
+                        start += 1
+                part = part[start:].strip()
+                if not part:
+                    continue
+            sep = "\n" if current else ""
+            if len(current) + len(sep) + len(part) <= limit:
+                current = f"{current}{sep}{part}"
+            else:
+                if current:
+                    chunks.append(current)
+                current = part
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def _is_pdf_heading(line: str) -> bool:
+    text = line.strip()
+    if not text or "\n" in text or len(text) > 70:
+        return False
+    if len(text.split()) > 8 or any(ch.isdigit() for ch in text):
+        return False
+    if text[-1] in ".!?" or ":" in text[:-1]:
+        return False
+    return not (_PDF_BOUNDARY.match(text) or _CONDITION_LINE.match(text))
+
+
+def _extract_qa(block: str) -> tuple[str, str] | None:
+    match = re.match(
+        r"^(?:q|question)\s*:\s*(.+?)\n(?:a|answer)\s*:\s*(.+)$",
+        block.strip(),
+        re.IGNORECASE | re.DOTALL,
+    )
+    if not match:
+        return None
+    question, answer = match.group(1).strip(), match.group(2).strip()
+    if not question or not answer or len(question) > 250:
+        return None
+    return question, answer
+
+
 def _paragraphs(text: str, markdown: bool) -> list[tuple[str, str]]:
     output = []
     section = "Document"
@@ -38,7 +119,10 @@ def _paragraphs(text: str, markdown: bool) -> list[tuple[str, str]]:
     def flush():
         body = "\n".join(paragraph).strip()
         if body:
-            output.append((section, body))
+            qa = _extract_qa(body)
+            target_section, target_body = qa if qa else (section, body)
+            for chunk in _split_passage(target_body):
+                output.append((target_section, chunk))
         paragraph.clear()
 
     for line in text.splitlines():
@@ -54,12 +138,58 @@ def _paragraphs(text: str, markdown: bool) -> list[tuple[str, str]]:
                 flush()
                 section = heading[1].strip()
                 continue
+        elif paragraph and re.match(r"^(?:q|question)\s*:", line.lstrip(), re.IGNORECASE):
+            flush()
         if not line.strip() and not fence:
             flush()
         else:
             paragraph.append(line)
     flush()
     return output
+
+
+def _extract_pdf_page_text(page) -> str:
+    try:
+        layout = (page.extract_text(extraction_mode="layout") or "").strip()
+    except Exception:  # noqa: BLE001 - fall back to plain extraction for unusual PDFs.
+        layout = ""
+    raw = layout or (page.extract_text() or "").strip()
+    if not raw:
+        return ""
+    lines = [re.sub(r"[ \t]{2,}", " ", line.strip()) for line in raw.splitlines()]
+    return "\n".join(lines).strip()
+
+
+def _pdf_blocks(text: str) -> list[str]:
+    blocks: list[str] = []
+    current: list[str] = []
+
+    def flush():
+        joined = "\n".join(current).strip()
+        if joined:
+            blocks.append(joined)
+        current.clear()
+
+    for line in text.splitlines():
+        if not line:
+            flush()
+            continue
+        if current:
+            prev = current[-1]
+            in_qa = bool(re.match(r"^(?:q|question)\s*:", current[0], re.IGNORECASE))
+            is_qa_start = bool(re.match(r"^(?:q|question)\s*:", line, re.IGNORECASE))
+            if is_qa_start or (
+                not in_qa
+                and (
+                    _PDF_BOUNDARY.match(line)
+                    or (_is_pdf_heading(prev) and not _PDF_BOUNDARY.match(line))
+                    or (prev.endswith((".", "!", "?")) and _is_pdf_heading(line))
+                )
+            ):
+                flush()
+        current.append(line)
+    flush()
+    return blocks
 
 
 def _pdf(data: bytes) -> list[tuple[str, str]]:
@@ -71,9 +201,29 @@ def _pdf(data: bytes) -> list[tuple[str, str]]:
             raise ValueError("Encrypted PDF")
         passages = []
         for number, page in enumerate(reader.pages, start=1):
-            text = page.extract_text().strip()
-            if text:
-                passages.append((f"Page {number}", text))
+            text = _extract_pdf_page_text(page)
+            if not text:
+                continue
+            blocks = _pdf_blocks(text)
+            section = f"Page {number}"
+            pending_heading: str | None = None
+            for index, block in enumerate(blocks):
+                has_next = index + 1 < len(blocks)
+                if has_next and _is_pdf_heading(block):
+                    pending_heading = block.rstrip(":").strip()
+                    continue
+                target_section = (
+                    f"Page {number} · {pending_heading}" if pending_heading else section
+                )
+                qa = _extract_qa(block)
+                if qa:
+                    target_section, block = qa
+                for chunk in _split_passage(block):
+                    passages.append((target_section, chunk))
+            if pending_heading and not any(
+                s == f"Page {number} · {pending_heading}" for s, _ in passages
+            ):
+                passages.append((section, pending_heading))
         return passages
     except Exception:  # noqa: BLE001 - damaged PDFs can raise errors outside pypdf's hierarchy.
         raise APIError(

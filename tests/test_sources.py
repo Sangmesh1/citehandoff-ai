@@ -330,3 +330,55 @@ def test_admin_preview_in_browser(page, password):
     page.set_viewport_size({"width": 1440, "height": 900})
     page.goto("/admin/sources/")
     expect(page.get_by_role("button", name="Sign in")).to_be_visible()
+
+
+def test_pdf_and_text_chunking_keeps_sections_and_limits(client, admin):
+    buffer = BytesIO()
+    canvas = Canvas(buffer)
+    canvas.drawString(40, 760, "Pricing & Plans")
+    canvas.drawString(40, 735, "Starter plan costs $29 per month or $290 per year.")
+    canvas.drawString(40, 715, "Pro plan costs $99 per month or $990 per year.")
+    canvas.drawString(40, 675, "Refund Policy")
+    canvas.drawString(40, 650, "Unopened items are refundable within 30 days.")
+    canvas.drawString(40, 632, "Opened items are not refundable.")
+    canvas.showPage()
+    long_line = "Detailed policy rule number one applies cleanly. " * 40
+    canvas.drawString(40, 760, long_line[:900])
+    canvas.drawString(40, 735, long_line[900:1800])
+    canvas.showPage()
+    canvas.save()
+
+    pdf_resp = upload(
+        client, admin, "handbook.pdf", buffer.getvalue(), "application/pdf"
+    )
+    assert pdf_resp.status_code == 201, pdf_resp.text
+    pdf_preview = client.get(
+        f"{SOURCES}/versions/{pdf_resp.json()['version_id']}", headers=admin
+    ).json()
+    passages = pdf_preview["passages"]
+    assert all(len(p["body"]) <= 1200 for p in passages)
+    assert any(
+        p["section"] == "Page 1 · Pricing & Plans" and "$29" in p["body"]
+        for p in passages
+    )
+    assert any(
+        p["section"] == "Page 1 · Refund Policy" and "Unopened items" in p["body"]
+        for p in passages
+    )
+    assert len([p for p in passages if p["section"] == "Page 2"]) >= 2
+
+    faq_txt = (
+        b"Q: What is the monthly price of the Atlas plan?\n"
+        b"A: $30 per month.\n"
+        b"Q: What is the support email?\n"
+        b"A: Use the chat widget."
+    )
+    txt_resp = upload(client, admin, "faqs.txt", faq_txt, "text/plain")
+    assert txt_resp.status_code == 201, txt_resp.text
+    txt_preview = client.get(
+        f"{SOURCES}/versions/{txt_resp.json()['version_id']}", headers=admin
+    ).json()
+    assert [(p["section"], p["body"]) for p in txt_preview["passages"]] == [
+        ("What is the monthly price of the Atlas plan?", "$30 per month."),
+        ("What is the support email?", "Use the chat widget."),
+    ]

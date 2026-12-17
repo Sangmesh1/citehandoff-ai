@@ -2,7 +2,7 @@
 
 import { BookOpen, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { Citation, CitedPassage } from "@/lib/contracts";
 
 export default function CitationPanel({ turn, citation, token, close }: {
@@ -17,8 +17,10 @@ export default function CitationPanel({ turn, citation, token, close }: {
     const controller = new AbortController();
     panel.showModal();
     api<CitedPassage>(`/chat/${turn}/passages/${citation.passage_id}`, {signal: controller.signal}, token)
-      .then(setSource)
-      .catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); });
+      .then((data) => { if (!controller.signal.aborted) setSource(data); })
+      .catch((reason) => {
+        if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
+      });
     return () => { controller.abort(); panel.close(); };
   }, [turn, citation.passage_id, token]);
 

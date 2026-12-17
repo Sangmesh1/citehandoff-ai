@@ -306,3 +306,173 @@ def test_contact_in_evidence_cannot_be_copied_into_chat(db, settings, offline_se
             db, conversation, result.turn_id, passage, timestamp(settings.now())
         )
     assert hidden.value.status == 404
+
+
+def test_published_pdf_and_policy_sources_answer_without_false_conflicts(
+    client, admin, db
+):
+    from io import BytesIO
+
+    from reportlab.pdfgen.canvas import Canvas
+
+    buffer = BytesIO()
+    canvas = Canvas(buffer)
+    canvas.drawString(40, 760, "Pricing & Plans")
+    canvas.drawString(40, 735, "Starter plan costs $29 per month, or $290 per year.")
+    canvas.drawString(40, 715, "Pro plan costs $99 per month, or $990 per year.")
+    canvas.drawString(40, 675, "Refund Policy")
+    canvas.drawString(
+        40, 650, "Unopened items are refundable within 30 days of delivery."
+    )
+    canvas.drawString(40, 632, "Opened items and digital downloads are not refundable.")
+    canvas.drawString(40, 592, "Support Hours")
+    canvas.drawString(
+        40, 567, "Live support is available Monday through Friday from 9 am to 5 pm."
+    )
+    canvas.drawString(40, 549, "Support is closed on weekends and public holidays.")
+    canvas.showPage()
+    canvas.save()
+
+    def upload_and_publish(name, data, mime, title):
+        draft = client.post(
+            "/api/v1/sources/uploads",
+            headers=admin,
+            files={"file": (name, data, mime)},
+            data={"title": title},
+        )
+        assert draft.status_code == 201, draft.text
+        vid = draft.json()["version_id"]
+        pub = client.post(
+            f"/api/v1/sources/versions/{vid}/publish",
+            headers=admin,
+            json={"approved": True, "expected_revision": 1},
+        )
+        assert pub.status_code == 200, pub.text
+
+    upload_and_publish("guide.pdf", buffer.getvalue(), "application/pdf", "Guide")
+    upload_and_publish(
+        "atlas.md",
+        b"## Atlas Plan\nCosts $30 per month.\n\n## Tier Access\nTier 1 includes 5 users and API access.\n\nTier 2 includes 10 users and SSO.",
+        "text/markdown",
+        "Atlas",
+    )
+
+    visitor = client.post("/api/v1/conversations", json={}).json()
+    headers = {"Authorization": "Bearer " + visitor["token"]}
+
+    def send(message, rid):
+        res = client.post(
+            "/api/v1/chat",
+            headers=headers,
+            json={
+                "conversation_id": visitor["conversation_id"],
+                "message": message,
+                "request_id": rid,
+            },
+        )
+        assert res.status_code == 200, res.text
+        return res.json()
+
+    for idx, (question, expected_snippet) in enumerate(
+        [
+            ("What is the monthly price of the Starter plan?", "$29"),
+            ("What is the annual price of the Starter plan?", "$290"),
+            ("What is the refund policy?", "Unopened items are refundable"),
+            ("What are your support hours?", "9 am to 5 pm"),
+            ("Is support open on weekends?", "closed on weekends"),
+            ("What is the monthly price of the Atlas plan?", "$30 per month"),
+            ("Does Tier 1 include API access?", "Tier 1 includes 5 users"),
+        ],
+        start=1,
+    ):
+        reply = send(question, f"ans-{idx}")
+        assert reply["outcome"] == "answer", (question, reply)
+        assert expected_snippet in reply["reply"], (question, reply)
+        assert reply["citations"], (question, reply)
+        pid = reply["citations"][0]["passage_id"]
+        opened = client.get(
+            f"/api/v1/chat/{reply['turn_id']}/passages/{pid}", headers=headers
+        )
+        assert opened.status_code == 200
+
+    # Out-of-scope questions must still escalate cleanly.
+    for idx, missing_q in enumerate(
+        [
+            "What is the annual price of the Atlas plan?",
+            "Does Starter include phone onboarding?",
+        ],
+        start=1,
+    ):
+        escalated = send(missing_q, f"miss-{idx}")
+        assert escalated["outcome"] == "handoff" and not escalated["citations"]
+
+    # Genuine conflicts must still escalate with conflict reason.
+    for idx, body in enumerate(
+        ["Atlas costs $30 per month.", "Atlas costs $45 per month."], start=1
+    ):
+        upload_and_publish(
+            f"conflict-{idx}.txt", body.encode(), "text/plain", f"C{idx}"
+        )
+    conflicted = send("What is the monthly price of the Atlas plan?", "conflict-1")
+    assert conflicted["outcome"] == "handoff" and not conflicted["citations"]
+    assert (
+        db.execute(
+            "SELECT reason FROM handoffs WHERE id=?", (conflicted["handoff_id"],)
+        ).fetchone()[0]
+        == "conflict"
+    )
+
+
+def test_conflicting_helper_handles_exceptions_and_wrapped_lines():
+    from app.retrieval.hybrid import Hit
+
+    assert not citations.conflicting(
+        "Do bike rentals include a helmet?",
+        [
+            Hit(
+                1,
+                "v",
+                "Rentals",
+                "All bike rentals include a helmet at no extra charge.",
+                1,
+                0.9,
+            ),
+            Hit(2, "v", "Rentals", "Bike rentals include a lock.", 0.8, 0.8),
+        ],
+    )
+    assert not citations.conflicting(
+        "What support does the Atlas plan include?",
+        [
+            Hit(1, "v", "Atlas", "Atlas plan includes email support.", 1, 0.9),
+            Hit(
+                2, "v", "Atlas", "Atlas plan does not include phone support.", 0.8, 0.8
+            ),
+        ],
+    )
+    assert not citations.conflicting(
+        "Does Studio include Saturday support?",
+        [
+            Hit(1, "v", "Plans", "Studio plan includes Saturday support.", 1, 0.9),
+            Hit(
+                2,
+                "v",
+                "Plans",
+                "Studio Plus plan does not include Saturday support.",
+                0.8,
+                0.8,
+            ),
+        ],
+    )
+    assert citations._covers(
+        "What is the monthly price of the Atlas plan?",
+        [
+            Hit(
+                1,
+                "v",
+                "Page 1",
+                "The Atlas plan costs $30 per\nmonth for up to four users.",
+                1,
+                0.9,
+            )
+        ],
+    )

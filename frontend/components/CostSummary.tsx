@@ -2,7 +2,7 @@
 
 import { ChartNoAxesColumn, RefreshCw } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { UsageReport } from "@/lib/contracts";
 
 function dateOffset(days: number) {
@@ -74,7 +74,7 @@ export default function CostSummary({revision}: {revision: number}) {
       setError("");
       setModels(previous => [...new Set([...previous,...data.usage.map(row => row.model)])]);
     }).catch(reason => {
-      if (!controller.signal.aborted) setError(describe(reason));
+      if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
     });
     return () => controller.abort();
   }, [filters, revision]);

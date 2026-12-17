@@ -3,7 +3,7 @@
 import { ArrowRight, Check, ChevronDown, Globe2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { api } from "@/lib/api";
+import { api, isAbortError } from "@/lib/api";
 import { markets, type Region, type Tier } from "@/lib/markets";
 
 type Catalog = {
@@ -42,7 +42,7 @@ export function useCatalog() {
     const controller = new AbortController();
     api<Catalog>(`/pricing?region=${region}`, { signal: controller.signal }, "")
       .then(data => { if (!controller.signal.aborted) { setResult(data); setFailed(undefined); } })
-      .catch(() => { if (!controller.signal.aborted) setFailed(region); });
+      .catch(reason => { if (!controller.signal.aborted && !isAbortError(reason)) setFailed(region); });
     return () => controller.abort();
   }, [region, version]);
 

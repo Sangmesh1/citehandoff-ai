@@ -7,7 +7,7 @@ import {
 import { useRouter } from "next/navigation";
 import StaffHeader from "./StaffHeader";
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import { setSession, useSession } from "@/lib/session";
 import type { Draft, Preview, Publication, Source, SourceList } from "@/lib/contracts";
 
@@ -157,10 +157,13 @@ function SourcePreview({ source, onRevise, canPublish, onChange, refresh }: {
     const controller = new AbortController();
     api<Preview>(`/sources/versions/${source.version_id}`, { signal: controller.signal })
       .then((data) => {
+        if (controller.signal.aborted) return;
         setPreview(data);
         if (data.state !== source.state) refresh();
       })
-      .catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); });
+      .catch((reason) => {
+        if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
+      });
     return () => controller.abort();
   }, [source.version_id, source.state, refresh]);
 
@@ -257,6 +260,7 @@ export default function SourceManager() {
       for (let n = 0; n < pages; n++) {
         const path: string = cursor ? `/sources?cursor=${encodeURIComponent(cursor)}` : "/sources";
         const page: SourceList = await api(path, { signal: controller.signal });
+        if (controller.signal.aborted) return;
         items.push(...page.items);
         cursor = page.next_cursor;
         if (!cursor) break;
@@ -268,7 +272,9 @@ export default function SourceManager() {
       setNow(Date.now());
     }
     load()
-      .catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); })
+      .catch((reason) => {
+        if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
+      })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     const timer = window.setInterval(refresh, 30000);
     window.addEventListener("focus", refresh);

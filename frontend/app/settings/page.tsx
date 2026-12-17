@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import DeletionRequest from "@/components/DeletionRequest";
 import StaffHeader from "@/components/StaffHeader";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { Account, DeletionReceipt } from "@/lib/contracts";
 import { markets, planNames } from "@/lib/markets";
 import { getSession, setSession, useSession } from "@/lib/session";
@@ -105,7 +105,9 @@ export default function SettingsPage() {
     const controller = new AbortController();
     api<Account>("/account", { signal: controller.signal })
       .then(value => { if (!controller.signal.aborted) setAccount(value); })
-      .catch(problem => { if (!controller.signal.aborted) setError(describe(problem)); });
+      .catch(problem => {
+        if (!controller.signal.aborted && !isAbortError(problem)) setError(describe(problem));
+      });
     return () => controller.abort();
   }, [token, router, receipt, retry]);
 

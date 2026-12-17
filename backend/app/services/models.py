@@ -5,7 +5,7 @@ from http.client import HTTPConnection
 from threading import BoundedSemaphore
 
 from ..retrieval.hybrid import THRESHOLD, Hit
-from . import usage
+from . import citations, usage
 from .citations import Claim, Rejected, terms
 
 _inference = BoundedSemaphore(1)
@@ -123,13 +123,42 @@ def select(question: str, hits: list[Hit], port: int | None) -> list[Claim]:
             for h in candidates.values()
             if THRESHOLD is not None and h.cosine is not None and h.cosine >= THRESHOLD
         ]
-        ids = []
-        needed = terms(question)
-        for hit in eligible:
-            matches = needed & terms(hit.section + " " + hit.body)
-            if matches:
-                ids.append(hit.passage_id)
-                needed -= matches
+        # Prefer a single verified passage, or one verified passage per independent clause,
+        # before falling back so unrelated passages do not trigger coverage rejection.
+        ids = next(
+            ([hit.passage_id] for hit in eligible if citations._covers(question, [hit])),
+            [],
+        )
+        if not ids:
+            clauses = citations._INDEPENDENT.split(citations._normalize(question))
+            clause_ids: list[int] = []
+            for clause in clauses:
+                match = next(
+                    (
+                        hit.passage_id
+                        for hit in eligible
+                        if any(
+                            citations._supports(clause, sentence, citations._normalize(hit.section))
+                            for sentence in citations._SENTENCE.split(
+                                citations.join_wrapped_lines(citations._normalize(hit.body))
+                            )
+                        )
+                    ),
+                    None,
+                )
+                if match is None:
+                    clause_ids = []
+                    break
+                if match not in clause_ids:
+                    clause_ids.append(match)
+            ids = clause_ids
+        if not ids:
+            needed = terms(question)
+            for hit in eligible:
+                matches = needed & terms(hit.section + " " + hit.body)
+                if matches:
+                    ids.append(hit.passage_id)
+                    needed -= matches
     if not ids:
         raise Rejected("missing")
     if any(type(pid) is not int or pid not in candidates for pid in ids):

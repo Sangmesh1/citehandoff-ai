@@ -345,3 +345,90 @@ def test_operator_settings_on_mobile(page, password):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.get_by_role("button", name="Sign out").click()
     expect(page.get_by_role("heading", name="Staff sign in")).to_be_visible()
+
+
+def test_abort_cleanup_leaves_no_unhandled_rejections_or_errors(
+    page, live_site, password
+):
+    unhandled = []
+    page_errors = []
+    console_errors = []
+
+    # Simulate a browser fetch hook that branches off window.fetch without .catch(),
+    # plus record any unhandled rejections or runtime errors across rapid aborts.
+    page.add_init_script(
+        """
+        window.__unhandledRejections = [];
+        window.addEventListener("unhandledrejection", (event) => {
+            window.__unhandledRejections.push(String(event.reason));
+        });
+        const origFetch = window.fetch;
+        window.fetch = (...args) => {
+            const pending = origFetch(...args);
+            pending.then(() => {});
+            return pending;
+        };
+        """
+    )
+    page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+    page.on(
+        "console",
+        lambda msg: console_errors.append(msg.text) if msg.type == "error" else None,
+    )
+
+    def delay_api(route):
+        if (
+            "/api/v1/pricing" in route.request.url
+            or "/api/v1/sources" in route.request.url
+            or "/api/v1/account" in route.request.url
+        ):
+            import time
+
+            time.sleep(0.15)
+        route.continue_()
+
+    page.route(live_site + "/api/v1/**", delay_api)
+
+    page.goto(live_site + "/")
+    pricing = page.locator("#pricing")
+    select = pricing.get_by_label("Pricing region")
+    select.select_option("US")
+    select.select_option("GB")
+    select.select_option("EU")
+    expect(pricing).to_contain_text("€29", timeout=15000)
+
+    # Sign in and exercise SourceManager + SourcePreview + SettingsPage under delayed fetches.
+    page.goto(live_site + "/login/?next=/admin/sources/")
+    login_page(page, "admin", password)
+    expect(page.get_by_role("heading", name="Sources", exact=True)).to_be_visible(
+        timeout=15000
+    )
+    page.get_by_role("button", name="Write FAQ").click()
+    library = page.get_by_role("region", name="Source library")
+    for title, question, answer in [
+        ("Hours FAQ", "Saturday hours?", "Open 9 am to noon."),
+        ("Refund FAQ", "Refund rule?", "Refunds within 14 days."),
+    ]:
+        page.get_by_label("Source title").fill(title)
+        page.get_by_label("Question", exact=True).fill(question)
+        page.get_by_label("Answer", exact=True).fill(answer)
+        page.get_by_role("button", name="Save draft").click()
+        expect(library.get_by_role("button", name=title, exact=False)).to_be_visible(
+            timeout=15000
+        )
+    library.get_by_role("button", name="Hours FAQ", exact=False).click()
+    library.get_by_role("button", name="Refund FAQ", exact=False).click()
+
+    # Trigger quick transitions across Sources -> Settings while fetches are delayed
+    page.get_by_role("link", name="Account settings").click()
+    expect(page.get_by_label("Display name")).to_have_value("admin", timeout=15000)
+    page.get_by_role("link", name="Back to sources").click()
+    expect(page.get_by_role("heading", name="Sources", exact=True)).to_be_visible(
+        timeout=15000
+    )
+    expect(page.locator(".error")).to_have_count(0)
+
+    unhandled = page.evaluate("window.__unhandledRejections")
+    assert unhandled == []
+    assert page_errors == []
+    assert console_errors == []

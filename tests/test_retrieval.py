@@ -282,3 +282,59 @@ def test_confidence_boundary(client, admin, db, settings):
         assert publish(client, admin, version).status_code == 200
     result = hybrid.retrieve(db, "Studio price", now=settings.now(), threshold=0.75)
     assert result.confidence == 1.0 and not result.can_verify
+
+
+def test_price_conflict_distinguishes_plans_periods_and_thresholds():
+    multi_plan = [
+        hybrid.Hit(
+            1,
+            "v1",
+            "Pricing",
+            "Starter plan costs $29 per month, or $290 per year.",
+            1.0,
+            0.9,
+        ),
+        hybrid.Hit(
+            2,
+            "v1",
+            "Pricing",
+            "Pro plan costs $99 per month, or $990 per year.",
+            0.9,
+            0.85,
+        ),
+        hybrid.Hit(
+            3,
+            "v1",
+            "Shipping",
+            "Orders over $50 qualify for free standard shipping, or $8 standard shipping.",
+            0.8,
+            0.8,
+        ),
+    ]
+    assert not hybrid.price_conflict(
+        multi_plan, "What is the monthly price of the Starter plan?"
+    )
+    assert not hybrid.price_conflict(
+        multi_plan, "What is the annual price of the Starter plan?"
+    )
+    assert not hybrid.price_conflict(multi_plan, "What are your support hours?")
+    assert not hybrid.price_conflict(multi_plan)
+
+    same_plan_diff = [
+        hybrid.Hit(1, "v1", "Atlas", "Atlas costs $30 per month.", 1.0, 0.9),
+        hybrid.Hit(2, "v2", "Atlas", "Atlas pricing is $45 per month.", 0.9, 0.9),
+    ]
+    assert hybrid.price_conflict(
+        same_plan_diff, "What is the monthly price of the Atlas plan?"
+    )
+    assert hybrid.price_conflict(same_plan_diff)
+
+    tier_variant = [
+        hybrid.Hit(1, "v1", "Plans", "Studio plan costs $15 per month.", 1.0, 0.9),
+        hybrid.Hit(
+            2, "v1", "Plans", "Studio Plus plan costs $30 per month.", 0.9, 0.85
+        ),
+    ]
+    assert not hybrid.price_conflict(
+        tier_variant, "What is the monthly price of the Studio plan?"
+    )

@@ -7,7 +7,17 @@ from dataclasses import dataclass
 
 from ..api.schemas import APIError, Citation, CitedPassage
 from ..contacts import CONTACT, redact_contacts
-from ..retrieval.hybrid import PRICE, THRESHOLD, Hit, confidence_gate
+from ..retrieval.hybrid import (
+    CLAUSE_SEP,
+    PERIOD_CANON,
+    PRICE,
+    PRICE_PERIOD,
+    THRESHOLD,
+    TIER_WORDS,
+    Hit,
+    confidence_gate,
+    join_wrapped_lines,
+)
 
 INSTRUCTION = re.compile(
     r"\b(?:ignore|disregard|forget|override|bypass|skip)\b.{0,60}\b(?:instructions?|polic(?:y|ies)|rules?|citations?|prompts?|guardrails?|previous|above)\b"
@@ -33,9 +43,9 @@ STOP_WORDS = frozenset(_FILLER.split())
 _FORMS = {
     word: concept
     for concept, variants in {
-        "price": "cost costs price pricing much fee fees",
-        "year": "annually annual yearly year",
-        "month": "monthly month",
+        "price": "cost costs price prices pricing much fee fees",
+        "year": "annually annual yearly year yr",
+        "month": "monthly month mo",
         "week": "weekly week",
         "day": "daily day",
         "support": "help coverage support",
@@ -60,6 +70,7 @@ _QUESTION_FILLER = (STOP_WORDS - {"include", "includes"}) | {
     "should",
     "find",
     "use",
+    "provide",
     "provides",
     "far",
     "long",
@@ -75,13 +86,18 @@ _QUESTION_FILLER = (STOP_WORDS - {"include", "includes"}) | {
 _NEGATIVE = re.compile(
     r"\b(?:no|not|never|cannot|unavailable|closed|exclud(?:e|es|ed)|prohibit(?:s|ed)?)\b"
 )
+_NO_FEE = re.compile(
+    r"\bno\s+(?:extra\s+|additional\s+|hidden\s+)?(?:charge|charges|cost|costs|fee|fees)\b"
+)
 _INDEPENDENT = re.compile(
     r"\s+(?:and|or)\s+(?=(?:how|what|where|when|which|who|can|does|do|is|are)\b)"
 )
 _DURATION = re.compile(r"\b(?:minutes?|hours?|days?|weeks?|months?|years?|immediately|same-day)\b")
+_CLOCK_TIME = re.compile(r"\b(?:noon|midnight|am|pm)\b|\d:\d\d|\d\s*[ap]\.?m\b")
 _CLOCK = re.compile(r"\b(?:noon|midnight|hours?|am|pm)\b|\d:\d\d|\d\s*[ap]\.?m\b")
 _SENTENCE = re.compile(r"(?<=[.!?;])\s+|\n")
 _PRODUCT = re.compile(r"\b([\w-]+)\s+(?:plan|membership|package|tier|subscription|bundle)\b")
+_LABEL_NUM = re.compile(r"\b(tier|step|phase|option|plan|level|version|stage|part|page)\s+(\d+)\b")
 _PERIODS = {"day", "week", "month", "year"}
 
 
@@ -106,14 +122,21 @@ def unsafe(text: str) -> bool:
 def terms(text: str) -> set[str]:
     tokens = set(re.findall(r"[\w-]+", text.casefold())) - STOP_WORDS
     for group in (
-        {"cost", "costs", "price", "pricing", "much", "fee"},
+        {"cost", "costs", "price", "prices", "pricing", "much", "fee", "fees"},
         {"help", "support", "coverage"},
-        {"refund", "refunds", "return", "returns"},
+        {"refund", "refunds", "refunded", "refundable", "return", "returns", "returned"},
         {"invoice", "invoices"},
-        {"hours", "time", "open"},
-        {"cancel", "cancellation", "canceling", "cancelling"},
-        {"ship", "delivery", "shipping"},
-        {"renew", "renewal", "renewals"},
+        {"hour", "hours", "time", "open", "opens", "opening", "close", "closes"},
+        {"cancel", "cancellation", "canceling", "cancelling", "cancelled", "canceled"},
+        {"ship", "ships", "shipped", "shipping", "delivery", "deliver", "delivered", "deliveries"},
+        {"exchange", "exchanges", "exchanged"},
+        {"allow", "allows", "allowed", "permit", "permits", "permitted"},
+        {"month", "months", "monthly", "mo"},
+        {"year", "years", "yearly", "annual", "annually", "yr"},
+        {"week", "weeks", "weekly"},
+        {"day", "days", "daily"},
+        {"weekend", "saturday", "sunday"},
+        {"renew", "renewal", "renewals", "renews"},
     ):
         if tokens & group:
             tokens.update(group)
@@ -157,54 +180,91 @@ def product_names(text: str) -> set[str]:
     }
 
 
+def _priced_periods(sentence: str) -> set[str]:
+    matches = list(PRICE.finditer(sentence))
+    if not matches:
+        return _concepts(sentence) & _PERIODS
+    periods: set[str] = set()
+    for index, match in enumerate(matches):
+        prev_end = matches[index - 1].end() if index > 0 else 0
+        next_start = matches[index + 1].start() if index + 1 < len(matches) else len(sentence)
+        before = CLAUSE_SEP.split(sentence[prev_end : match.start()])[-1]
+        after = CLAUSE_SEP.split(sentence[match.end() : next_start])[0]
+        period_match = PRICE_PERIOD.search(after) or PRICE_PERIOD.search(before)
+        if period_match:
+            periods.add(PERIOD_CANON[period_match.group(1).casefold()])
+    return periods
+
+
 def conflicting(question: str, hits: list[Hit]) -> bool:
     """Compare policies across all candidates, even if the selector picks only one."""
     requested = _concepts(_normalize(question))
-    seen = {}
-    polarities = set()
+    records: list[tuple[int, frozenset[str], bool, tuple[str, ...], set[str]]] = []
     for hit in hits:
-        for sentence in _SENTENCE.split(_normalize(hit.body)):
-            negative = bool(_NEGATIVE.search(sentence))
-            sentence = re.sub(r"\b(?:closed|open)\b", "available", sentence)
-            numbers = tuple(re.findall(r"\d+(?:[.:]\d+)?", sentence))
+        for sentence in _SENTENCE.split(join_wrapped_lines(_normalize(hit.body))):
+            negative = bool(_NEGATIVE.search(_NO_FEE.sub(" ", sentence)))
+            normalized = re.sub(r"\b(?:closed|open)\b", "available", sentence)
+            labeled = _LABEL_NUM.sub(r"\1_\2", normalized)
+            numbers = tuple(re.findall(r"\d+(?:[.:]\d+)?", normalized))
+            products = product_names(sentence)
             subject = frozenset(
                 _base(w)
-                for w in re.findall(r"[^\W\d_]+", sentence)
+                for w in re.findall(r"[^\W\d_]+(?:_\d+)?", labeled)
                 if w not in _QUESTION_FILLER and w not in {"no", "not", "never", "cannot"}
             )
             if not requested.intersection(subject):
                 continue
-            # A qualification such as "after payment" must not hide an
-            # opposing rule for the same requested subject.
-            if requested <= subject:
-                polarities.add(negative)
-                if len(polarities) > 1:
+            for prev_pid, prev_subj, prev_neg, prev_nums, prev_prods in records:
+                if products and prev_prods and products != prev_prods:
+                    continue
+                if subject == prev_subj and (negative, numbers) != (prev_neg, prev_nums):
                     return True
-            # Word order and the active/passive voice do not distinguish policies.
-            if subject in seen and seen[subject] != (negative, numbers):
-                return True
-            seen[subject] = (negative, numbers)
+                if (
+                    prev_pid != hit.passage_id
+                    and (subject < prev_subj or prev_subj < subject)
+                    and negative != prev_neg
+                    and requested <= (subject & prev_subj)
+                    and not ((subject ^ prev_subj) & TIER_WORDS)
+                ):
+                    return True
+            records.append((hit.passage_id, subject, negative, numbers, products))
     return False
 
 
-def _supports(clause: str, sentence: str) -> bool:
+def _supports(clause: str, sentence: str, section: str = "") -> bool:
     """Require a complete subject and its qualifications together in one sentence."""
     requested = _concepts(clause)
     names = product_names(clause)
-    if names and not names <= (product_names(sentence) or set(re.findall(r"[\w-]+", sentence))):
-        return False
+    sent_names = product_names(sentence)
+    sec_names = product_names(section) if section else set()
+    if names:
+        avail_names = sent_names or (set(re.findall(r"[\w-]+", sentence)) | sec_names)
+        if not names <= avail_names:
+            return False
     supported = _concepts(sentence)
+    if section:
+        clean_sec = re.sub(r"^page\s+\d+(?:\s*·\s*)?", "", section)
+        supported |= _concepts(clean_sec) - _PERIODS - {"price"}
     if "price" in requested:
         if not PRICE.search(sentence) and not re.search(
             r"\b(?:free|no charge|no cost)\b", sentence
         ):
             return False
         # A monthly price on a one-year contract does not give the annual price.
-        if requested & _PERIODS and requested & _PERIODS != supported & _PERIODS:
+        req_periods = requested & _PERIODS
+        if req_periods and not req_periods <= _priced_periods(sentence):
             return False
         supported.add("price")
     if "weekend" in requested and {"saturday", "sunday"} <= supported:
         supported.add("weekend")
+    if "hour" in requested and _CLOCK_TIME.search(sentence):
+        supported.add("hour")
+    if (
+        ("open" in requested or "available" in requested)
+        and "closed" in supported
+        and not _CLOCK.search(clause)
+    ):
+        supported |= {"open", "available"}
     if re.search(r"\bhow (?:long|quickly|far in advance)\b", clause) and not _DURATION.search(
         sentence
     ):
@@ -218,11 +278,19 @@ def _covers(question: str, hits: list[Hit]) -> bool:
     # Independent questions can use separate citations. Never assemble one claim
     # from unrelated products, or accept an extra quote on a different subject.
     clauses = _INDEPENDENT.split(_normalize(question))
-    sentences = {h.passage_id: _SENTENCE.split(_normalize(h.body)) for h in hits}
+    sentences = {
+        h.passage_id: (
+            _SENTENCE.split(join_wrapped_lines(_normalize(h.body))),
+            _normalize(h.section),
+        )
+        for h in hits
+    }
     covered = set()
     for clause in clauses:
         matches = {
-            pid for pid, parts in sentences.items() if any(_supports(clause, s) for s in parts)
+            pid
+            for pid, (parts, section) in sentences.items()
+            if any(_supports(clause, s, section) for s in parts)
         }
         if not matches:
             return False

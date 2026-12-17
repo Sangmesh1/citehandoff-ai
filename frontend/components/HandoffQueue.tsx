@@ -2,7 +2,7 @@
 
 import { BookOpen, Check, ChevronRight, Inbox, MessagesSquare, RefreshCw, UserCheck } from "lucide-react";
 import { useEffect, useReducer, useState, type FormEvent } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import { redactContacts } from "@/lib/contacts";
 import type { CaseDetail, CaseList, Status } from "@/lib/contracts";
 import { useSession } from "@/lib/session";
@@ -24,8 +24,11 @@ function CaseReview({id, operator, refresh, changed}: {
 
   useEffect(() => {
     const controller = new AbortController();
-    api<CaseDetail>(`/handoffs/${id}`, {signal:controller.signal}).then(setItem)
-      .catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); });
+    api<CaseDetail>(`/handoffs/${id}`, {signal:controller.signal})
+      .then((data) => { if (!controller.signal.aborted) setItem(data); })
+      .catch((reason) => {
+        if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
+      });
     return () => controller.abort();
   }, [id]);
 
@@ -115,6 +118,7 @@ export default function HandoffQueue() {
         const params = new URLSearchParams({status});
         if (result.next_cursor) params.set("cursor", result.next_cursor);
         const page = await api<CaseList>(`/handoffs?${params}`, {signal:controller.signal});
+        if (controller.signal.aborted) return;
         result.items.push(...page.items);
         result.next_cursor = page.next_cursor;
         if (!page.next_cursor) break;
@@ -124,7 +128,9 @@ export default function HandoffQueue() {
         setError("");
       }
     }
-    load().catch((reason) => { if (!controller.signal.aborted) setError(describe(reason)); });
+    load().catch((reason) => {
+      if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
+    });
     const interval = window.setInterval(refresh, 15000);
     return () => { controller.abort(); window.clearInterval(interval); };
   }, [staff, status, revision, pages]);

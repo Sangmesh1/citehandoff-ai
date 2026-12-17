@@ -2,7 +2,7 @@
 
 import { Clock3, Inbox, Mail, Moon, Phone, RefreshCw } from "lucide-react";
 import { useEffect, useReducer, useState } from "react";
-import { api, describe } from "@/lib/api";
+import { api, describe, isAbortError } from "@/lib/api";
 import type { LeadList } from "@/lib/contracts";
 
 const filters = { all: "All requests", true: "Off-hours", false: "Business hours" };
@@ -30,7 +30,7 @@ export default function LeadInbox() {
         : page);
       setError("");
     }).catch((reason) => {
-      if (!controller.signal.aborted) setError(describe(reason));
+      if (!controller.signal.aborted && !isAbortError(reason)) setError(describe(reason));
     });
     return () => controller.abort();
   }, [filter, cursor, refreshId]);

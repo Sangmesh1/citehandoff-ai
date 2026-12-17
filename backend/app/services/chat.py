@@ -100,7 +100,7 @@ def _decide(db: sqlite3.Connection, config: Settings, data: ChatInput, question:
                 decision.reason = "ambiguous"
             else:
                 decision.clarify = True
-        elif hybrid.price_conflict(result.hits) or citations.conflicting(query, result.hits):
+        elif hybrid.price_conflict(result.hits, query) or citations.conflicting(query, result.hits):
             decision.reason = "conflict"
         elif not result.can_verify:
             decision.reason = "low_confidence"
