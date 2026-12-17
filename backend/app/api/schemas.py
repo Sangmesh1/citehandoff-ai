@@ -14,6 +14,8 @@ from pydantic import (
     field_validator,
 )
 
+from ..contacts import PHONE_SEPARATOR
+
 Role = Literal["admin", "operator"]
 State = Literal["draft", "published", "retired"]
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -226,9 +228,10 @@ class LeadFields(Input):
                 ).normalized
             except EmailNotValidError:
                 raise ValueError("Invalid email") from None
-        if not re.fullmatch(r"\+?(?:[0-9]|\([0-9]{1,6}\)|[ .-])+", value):
+        value = re.sub(PHONE_SEPARATOR, " ", value)
+        if not re.fullmatch(r"\+?(?:[0-9]|\([0-9]{1,6}\)|[ .])+", value):
             raise ValueError("Invalid phone")
-        number = re.sub(r"[ ().-]", "", value)
+        number = re.sub(r"[ ().]", "", value)
         if not re.fullmatch(r"(?:\+[1-9]|[0-9])[0-9]{6,14}", number):
             raise ValueError("Invalid phone")
         return number

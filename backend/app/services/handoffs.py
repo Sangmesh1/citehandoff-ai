@@ -4,6 +4,7 @@ import sqlite3
 from uuid import uuid4
 
 from ..api.schemas import APIError, CaseDetail, CaseList, CaseState, HandoffUpdate, QueueFilters
+from ..contacts import redact_contacts
 from .leads import public_exchange
 
 
@@ -59,10 +60,21 @@ def detail(db: sqlite3.Connection, case_id: str) -> CaseDetail:
            JOIN passages p ON p.id=h.passage_id WHERE h.turn_id=? ORDER BY h.rank""",
         (evidence_turn,),
     )
+    # Older rows may predate Unicode masking. Apply the same rule on reads.
+    fields = dict(case)
+    if fields["resolution"]:
+        fields["resolution"] = redact_contacts(fields["resolution"])
     return CaseDetail(
-        **dict(case),
+        **fields,
         history=[public_exchange(r["question"], r["reply"]) for r in history],
-        hits=[dict(r) for r in hits],
+        hits=[
+            {
+                "passage_id": r["passage_id"],
+                "section": redact_contacts(r["section"]),
+                "body": redact_contacts(r["body"]),
+            }
+            for r in hits
+        ],
     )
 
 
@@ -95,7 +107,7 @@ def update(
                 raise APIError(422, "note_required", "Add a resolution note.", "resolution")
             db.execute(
                 "UPDATE handoffs SET status='resolved',resolution=?,resolved_at=? WHERE id=?",
-                (data.resolution, at, case_id),
+                (redact_contacts(data.resolution), at, case_id),
             )
         else:
             raise APIError(409, "invalid_transition", "Claim an open case before resolving it.")

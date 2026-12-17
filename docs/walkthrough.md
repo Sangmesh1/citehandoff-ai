@@ -293,3 +293,55 @@ The restored database contains private operational records. Protect its director
 ### What the rehearsal proves
 
 The [evaluation tests](../tests/test_evals.py) exercise actual local weights for the quality targets. The [deployment tests](../tests/test_release.py) use a deterministic encoder to check direct page loads, dashboard counts, failure reporting, filters, mobile layout and recovery. The [evidence pack](evidence-pack.md) records the measured results. This was a local rehearsal. Before release, have a person compare the answers with the approved evidence, check the intended host and arrange daily encrypted backups off that host.
+
+## Stage 4 — Verify
+
+**17 December 2026 · Project label supplied by the builder · GPT-6.3 Astra · Extra High**
+
+**Initial audit on `e519f13`.** All 29 planned tests passed. Extra checks found two problems that put release on hold. The [repairs and verification below](#stage-4-repairs) describe the follow-up work.
+
+### What we checked
+
+We rebuilt the site, ran the five milestones together and checked the same dashboard and recovery workflow described above. The 39 examples in `support-v1` still met the targets. We then tried nine new questions in temporary databases using both MiniLM alone and MiniLM with local Qwen. These questions deliberately test small differences in meaning. They help identify which cases to repair. Their failure rate cannot estimate how often the bot will fail in production.
+
+### Why we held release
+
+1. **A real quote can answer the wrong question.** We asked how much Tulip membership costs. The only approved price was for Orchid. Both modes returned Orchid’s price with a working citation. When two refund rules disagreed, one mode quoted a single rule and the other quoted both. Neither sent the case to a person. Both modes answered the two supported questions correctly and stopped on just one of the seven questions that required a handoff.
+2. **A pasted phone number can remain in chat.** We entered the same synthetic number with ordinary spaces and with two kinds of nonbreaking spaces. Ordinary spaces worked. With the other two formats, the digits stayed visible in the widget, saved conversation and operator transcript, even though the visitor never confirmed a lead. The review form still saved zero leads.
+
+### Controls that held
+
+- The server checked staff roles and visitor ownership. Another visitor could not open a citation. At the exact expiration time the source stopped opening, replay refused the old answer and a fresh question went to a person.
+- The tested instructions in visitor messages and source text could not authorize a save. A model can suggest the form. The server requires confirmation of the reviewed details.
+- Eight simultaneous confirmations with one request key created one lead. All eight received the same receipt. Changing the request caused a conflict. A retry after the preview expired returned the existing receipt while the visitor session was valid.
+- The checks found no hardcoded secrets in the reviewed history or exported site. The dependency audits reported no known advisories. These checks have limited coverage and cannot establish that all future inputs or deployment settings are safe.
+
+### Stage 4 repairs
+
+**17 December 2026 · Verify · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+**Both reported blockers passed local verification.** All **62/62** tests passed in 257.03 seconds, with no failures or skips. That includes **29/29** original tests and **33/33** new checks. The [evidence pack](evidence-pack.md#stage-4-repair-verification) gives the breakdown and the command to repeat the run.
+
+#### Checking that a quote actually answers the question
+
+The old check could find a few matching words anywhere in the selected passages. A customer asking for an annual price could receive a real monthly price. The [verifier](../backend/app/services/citations.py) now checks each question against the words in the quoted sentences. A name in one sentence and a price for a different product in another cannot support the same claim. It checks the requested period, service, location and items together. Two independent questions can still have two separate citations.
+
+The checker also compares the retrieved policies before the model chooses a quote. It recognizes that “refundable” and “cannot be refunded” refer to the same action and disagree. If the details are missing or the rules conflict, the visitor gets a saved case, with no guessed answer. We kept the search cutoff at 0.61. A good search score can still point to the wrong policy.
+
+#### Keeping pasted numbers out of chat
+
+Some apps copy a phone number with spaces that look ordinary but use different characters. Both old checks missed those characters. Now the [widget](../frontend/lib/contacts.ts) treats these spaces, invisible separators and common dashes alike when matching numbers. It replaces the contact with `[contact removed]` before displaying a sent message, retaining a retry or calling the server. The [backend](../backend/app/contacts.py) independently masks direct requests before search and storage. It also masks notes before saving them and checks history again when an operator opens a case.
+
+For example, a visitor can paste a number after “Talk to a person.” The operator sees the request with a placeholder. A visitor who wants a callback can still use the private review form and explicitly confirm the number. If a source quote itself contains contact details, the server withholds it. Changing a quote to hide a number would break the promise that every quote matches its source.
+
+#### How we checked the fixes
+
+The [new tests](../tests/test_verification.py) reproduced the original failures first. We then ran all nine [audit questions](evidence-pack.md#stage-4-verification) with MiniLM alone and again with local Qwen. Each mode returned two exact answers and seven saved handoffs. We also tested other plans, a one-year agreement charged by the month, different refund rules and a rental that really includes both requested items.
+
+We checked the outgoing Chromium request, the sent message, SQLite rows, operator history and resolution notes. A direct API test used each of five separator formats and simulated an older record. The same number still worked in the private preview and the preview created no lead.
+
+The unchanged evaluation passed **39/39** examples inside one of the original tests. All 20 answers had supporting quotes, all ten required handoffs reached the queue, and five confirmed requests saved once each. None of the four unconfirmed attempts saved a lead.
+
+#### What remains before release
+
+A person still needs to check the held-out replies against their sources, and the intended host needs a smoke test. The new masking protects new records and hides contacts when older history is displayed. It does not erase earlier database entries or backups. Check those separately before reusing an existing installation.

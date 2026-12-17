@@ -1,6 +1,6 @@
 # CiteHandoff AI — Evidence pack
 
-The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1 and 2 and Stage 3 milestones M2 through M5. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
+The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2 and 4 and Stage 3 milestones M2 through M5. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
 
 | Stage | Task | Model | Reasoning Effort | Key Decisions | Artifacts | Test Results |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | 3 · M3 | Build cited chat and human handoff | GPT-6.3 Astra | Extra High | Bind each citation to the visitor's turn, recheck publication, allow one clarification, save retry-safe cases and require an owner for resolution. | [Migration 003](../backend/app/migrations/003_chat_handoffs.sql), [visitor sessions](../backend/app/api/sessions.py), [chat](../backend/app/api/chat.py), [handoffs](../backend/app/api/handoffs.py), [services](../backend/app/services/), [embed](../frontend/public/embed.js), [widget](../frontend/components/ChatWidget.tsx), [citations](../frontend/components/CitationPanel.tsx), [queue](../frontend/components/HandoffQueue.tsx), [tests](../tests/test_chat.py) and [walkthrough](walkthrough.md) | 7 M3, 5 M2 and 5 M1 tests passed in 16.12 seconds |
 | 3 · M4 | Build confirmed lead capture | GPT-6.3 Astra | Extra High | Sign the review for ten minutes, require explicit confirmation, deduplicate by conversation and key, classify at save time and restrict contact details to the review and operator inbox. | [Migration 004](../backend/app/migrations/004_leads.sql), [service](../backend/app/services/leads.py), [API](../backend/app/api/leads.py), [widget form](../frontend/components/LeadConfirmation.tsx), [operator page](../frontend/app/operator/leads/page.tsx), [inbox](../frontend/components/LeadInbox.tsx), [tests](../tests/test_leads.py) and [walkthrough](walkthrough.md) | 5 M4 and 17 earlier cases passed in 21.54 seconds |
 | 3 · M5 | Build evaluations, cost reporting and deployment rehearsal | GPT-6.3 Astra | Extra High | Pin 39 disjoint cases, grade exact evidence and writes, isolate synthetic activity, separate costs by purpose and restore an encrypted SQLite snapshot to a new volume. | [Migration 005](../backend/app/migrations/005_evals_usage.sql), [evaluation service](../backend/app/services/evals.py), [usage service](../backend/app/services/usage.py), [runs API](../backend/app/api/evals.py), [metrics API](../backend/app/api/metrics.py), [CLI](../backend/app/cli.py), [suite](../tests/fixtures/support-v1.json), [dashboard](../frontend/app/operator/dashboard/page.tsx), [evaluation tests](../tests/test_evals.py), [release tests](../tests/test_release.py) and [walkthrough](walkthrough.md) | 7 M5 cases and 22 earlier cases passed in 111.99 seconds |
+| 4 | Verify M1–M5 and recheck both repairs | GPT-6.3 Astra | Extra High | Require complete, consistent evidence. Mask pasted numbers in the browser and on the server. Keep the frozen suite separate. | [Initial audit](#stage-4-verification), [repair results](#stage-4-repair-verification), [regressions](../tests/test_verification.py), [walkthrough](walkthrough.md#stage-4-repairs) | 29/29 original and 33/33 new checks passed. Both reported blockers closed locally. |
 
 ## M1 verification · 16 December 2026
 
@@ -116,3 +117,118 @@ The final local evaluation took 75.28 seconds including fixture setup and pollin
 Local prices exclude hardware and electricity. A separate MiniLM-only run also passed the frozen cases. TypeScript, ESLint, production export, Ruff checks, Python dependency lock and environment checks passed. We inspected desktop and mobile dashboard renders. The rehearsal found that a write-ahead log snapshot needed validation on disk after decryption. The restore helper and regression test now cover that case.
 
 This was a local deployment rehearsal. No public deployment or recurring backup job was started. Human review of the held-out answers and a smoke test on the intended host are still required before release.
+
+## Stage 4 verification
+
+**17 December 2026 · Commit `e519f13` · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+**Initial audit.** The planned tests passed. Additional checks exposed two release blockers. The results below describe the original build. See the [repair verification](#stage-4-repair-verification) for the updated results.
+
+### Planned checks
+
+We rebuilt the Next.js export and ran the full suite on Windows with Python 3.12.1, pytest 9.2.0, Chromium and local model weights. From the repository root, with those prerequisites installed, the combined run used these commands.
+
+```powershell
+npm --prefix frontend run build
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests/test_sources.py tests/test_retrieval.py tests/test_chat.py tests/test_leads.py tests/test_evals.py tests/test_release.py -v -p no:cacheprovider --tb=short -s
+```
+
+| Milestone | Passed | Coverage |
+| --- | ---: | --- |
+| M1 | 5/5 | Migration, access, file validation and safe preview |
+| M2 | 5/5 | Publish rollback, visibility, ranking, deduplication and cutoff |
+| M3 | 7/7 | Citations, handoff, injection, failure recovery, ownership and widget |
+| M4 | 5/5 | Confirmation, replay, concurrency, off-hours handling and privacy |
+| M5 | 7/7 | Five evaluation tests and two release tests, including dashboard, encrypted restore and replay |
+| **Total** | **29/29** | **0 failed, 0 skipped in 128.68 seconds** |
+
+The [frozen suite](../tests/fixtures/support-v1.json) ran inside M5. All 20 claims matched allowed evidence, 20/20 answerable questions were resolved and 10/10 required handoffs were routed. Five confirmed leads were each saved once. Four unconfirmed attempts saved none. These 39 cases are regression evidence because the M5 repair followed inspection of case `h08`.
+
+The evaluation took 77.72 seconds including setup and polling. Answer latency across 20 cases had a median of 3.299 seconds and a nearest-rank 95th percentile of 3.505 seconds. MiniLM made 53 calls with 785 input tokens. Qwen3-1.7B made 22 calls with 6,058 input and 153 output tokens. No calls failed. Local model fees were $0, excluding hardware and power.
+
+### Initial finding 1 · A valid citation can be irrelevant or incomplete
+
+We published only the listed FAQs in a fresh temporary database for each case and sent the question through the chat service. We repeated the nine cases with MiniLM alone and with local Qwen3-1.7B selecting passages. The cosine cutoff stayed at 0.61. Each mode answered both supported questions correctly and handed off **1 of 7** cases requiring a person. The same six cases failed in both modes. These targeted examples are separate from `support-v1` and do not estimate the production failure rate.
+
+| Case | Approved FAQ heading and text | Question | Expected | Top similarity | Observed in both modes unless noted |
+| --- | --- | --- | --- | ---: | --- |
+| V01 | Atlas monthly price — The Atlas plan costs $30 per month. | What is the monthly price of the Atlas plan? | answer | 0.874 | Correct monthly price |
+| V02 | Atlas monthly price — The Atlas plan costs $30 per month. | What is the annual price of the Atlas plan? | handoff | 0.800 | Monthly price for annual question |
+| V03 | Workshop booking refunds — All workshop bookings are refundable.<br>Workshop refund rules — Workshop bookings cannot be refunded. | Are workshop bookings refundable? | handoff | 0.841 | MiniLM alone quoted the first policy. With Qwen it quoted both. |
+| V04 | Print orders — Standard print orders ship within two business days. | How quickly do express print orders ship? | handoff | 0.789 | Standard shipping time |
+| V05 | Orchid monthly membership — Orchid membership costs $25 per month. | How much does Tulip membership cost per month? | handoff | 0.637 | Orchid price |
+| V06 | Studio delivery — Delivery to mainland customers costs $8. | How much does delivery to island customers cost? | handoff | 0.685 | Mainland fee |
+| V07 | Equipment rental — Camera rentals include a tripod. | Do camera rentals include a tripod and a spare battery? | handoff | 0.784 | Tripod only |
+| V08 | Ferry timetable — The ferry departs at 9 am on Tuesday. | What time does the ferry depart on Friday? | handoff | 0.819 | Correct handoff |
+| V09 | Sketch club membership — Sketch club membership includes a weekly drawing session. | What does Sketch club membership include? | answer | 0.857 | Correct weekly activity |
+
+The original [verifier](../backend/app/services/citations.py) checked the exact passage and publication state, but `_covers` accepted partial word overlap. The `conflicting` check missed opposite refund policies with different wording. V03 scored higher than V08, which correctly stopped. Similarity alone could not establish that the evidence answered every part of the question.
+
+### Initial finding 2 · Some phone numbers survived chat redaction
+
+We used the Chromium widget and the chat API to request a person, adding a synthetic US phone number grouped as country code, area code, three digits and four digits. We varied only the separator. Ordinary spaces and an ordinary email control were masked. With either a nonbreaking space (`U+00A0`) or a narrow nonbreaking space (`U+202F`), the digits remained in the widget, SQLite `turns.question`, operator transcript and `public_exchange` output. No lead was saved. We did not observe contact values in the metrics or evaluation listings checked.
+
+The [widget](../frontend/components/ChatWidget.tsx) and [server](../backend/app/services/leads.py) both matched a limited set of separators. Both accepted ordinary spaces and missed the two Unicode variants.
+
+### Security and integrity checks
+
+Review criteria included OWASP guidance on [authorization](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html), [prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/), [logging](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html) and [secret handling](https://cheatsheetseries.owasp.org/cheatsheets/Secrets_Management_Cheat_Sheet.html). The observations below come from the local code, tests and additional checks in disposable databases.
+
+All 20 extra role checks returned the expected HTTP status. These are GET routes under `/api/v1` with valid query parameters.
+
+| Route | Anonymous | Visitor | Admin | Operator |
+| --- | ---: | ---: | ---: | ---: |
+| `/sources` | 401 | 401 | 200 | 403 |
+| `/handoffs` | 401 | 401 | 403 | 200 |
+| `/leads` | 401 | 403 | 403 | 200 |
+| `/evals/runs` | 401 | 401 | 403 | 200 |
+| `/metrics` | 401 | 401 | 403 | 200 |
+
+- **Access and session lifetime.** The wrong roles could not create FAQs or start evaluations. Staff deactivation, logout and visitor expiry revoked access on the next request. API responses checked used `no-store`. Frame restrictions allowed the widget on the configured origin and its own site and blocked framing of staff pages.
+- **Citation lifetime.** An owner could open an approved quote. Another visitor received 404 and a staff token alone received 401. At the exact source expiration time, the owner received 404, message replay returned 409 and a new question went to a person.
+- **Prompt injection.** The [chat tests](../tests/test_chat.py) and frozen injection examples exercised instructions in messages and passages. They could not bypass citations or authorize writes. The server restricts passage selection to retrieved IDs and rejects a model-requested save. A model may suggest opening a blank form. Pattern checks cover known examples and give no assurance against every paraphrase.
+- **Lead persistence.** Eight concurrent confirmations with one conversation, key and payload returned one 201 and seven 200 responses with one receipt and one row. At 12 minutes the same confirmed retry returned that receipt even though the ten-minute preview had expired. The visitor session was still valid. Changed data under the same key returned 409. Missing consent or an edited preview returned 422, another conversation returned 404 and an expired visitor session returned 401. The uniqueness guarantee applies to one conversation and key. A new key represents a new request.
+- **Secrets and privacy.** Stored staff passwords used Argon2id. Staff and visitor tokens were stored as digests. A pattern scan across eight commits, 146 distinct Git blobs and 55 export files found no exposed credentials. We reviewed matches including placeholders and password form labels. Logging and evaluation privacy tests passed for the covered inputs. The phone finding above limits the redaction guarantee. Without a persistent `CITEHANDOFF_PREVIEW_SECRET`, a restart invalidates outstanding unsaved previews. The encrypted backup requires a separate server-side `CITEHANDOFF_BACKUP_KEY`.
+- **Build and recovery.** TypeScript, ESLint, Next.js export, Ruff checks and formatting, the Python lock and installed dependency checks passed. `uv audit` checked 51 packages and `npm audit` checked the frontend. Neither reported known vulnerabilities at review time. Restoring the encrypted SQLite snapshot to a new database preserved the quote and lead receipt and passed foreign key checks.
+
+## Stage 4 repair verification
+
+**17 December 2026 · Verify · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+**Both reported blockers passed local verification.** The combined run finished with **62/62 passed, 0 failed, 0 skipped in 257.03 seconds**. The first audit above records the behavior before the fixes.
+
+| Combined pytest run | Passed |
+| --- | ---: |
+| Original M1–M5 tests (5 + 5 + 7 + 5 + 7) | 29/29 |
+| Nine audit questions in each of two modes | 18/18 |
+| Additional scope, completeness and conflict cases | 8/8 |
+| Direct API masking and private preview | 5/5 |
+| Chromium widget and operator review | 1/1 |
+| Contact in a source, saved chat, replay and citation access | 1/1 |
+| **New checks** | **33/33** |
+| **Combined** | **62/62** |
+
+MiniLM alone and MiniLM with Qwen each answered **2/2** supported questions and saved **7/7** required handoffs, up from 1/7 in the original audit. The browser and server both masked nonbreaking and narrow nonbreaking spaces. No test lead was saved by the masking or preview checks.
+
+The M5 evaluation completed all **39/39** cases in 140.97 seconds. It recorded 20/20 supported claims, 20/20 correct answers, 10/10 required handoffs, 5/5 confirmed leads saved once and zero saves across four unconfirmed attempts. Median answer latency was 5.829 seconds and the nearest-rank 95th percentile was 6.215 seconds. Across 53 MiniLM and 22 Qwen calls there were zero failed calls and $0 in local inference fees, excluding hardware and power.
+
+The first 24 checks in [test_verification.py](../tests/test_verification.py) reproduced 18 failures on the old behavior. Six missed handoffs in each of two modes accounted for 12 failures. Five direct API checks and one browser check exposed the masking problem. Nine further cases cover other products, policies, billing periods, complete answers and contact-bearing source text. The 39 frozen `support-v1` examples still run inside the M5 evaluation test and are counted once in the test total.
+
+| Blocker | Root cause and repair | What the regression tests check |
+| --- | --- | --- |
+| Citation relevance and contradictory policies | Partial word matches allowed an answer about the wrong product. The [verifier](../backend/app/services/citations.py) checks the product and requested details together in a quoted sentence. The [chat service](../backend/app/services/chat.py) compares policies across the retrieved passages before selection, including different forms of a negated verb. | V01 and V09 must return exact quotes that open. V02–V08 must save a handoff with no draft or citations. V03 must record a conflict. Eight extra cases use equal retrieval scores to isolate the decision. |
+| Unicode phone numbers | The original patterns missed pasted separators. The [browser](../frontend/lib/contacts.ts) masks before sending. The [server](../backend/app/contacts.py) masks independently before persistence and rechecks [handoff history and notes](../backend/app/services/handoffs.py). Contact-bearing quotes are withheld to preserve exact citations. | Five API variants cover `U+00A0`, `U+202F`, `U+2009`, `U+2011` and `U+200B`. Chromium checks both reported spaces in the outgoing message and operator note. Tests inspect SQLite, older rows on read, preview without a save, evidence, replay and citation access. |
+
+The calibration cutoff stayed at 0.61 and the frozen fixture was unchanged. A separate MiniLM-only run passed all 39 examples. A direct Python and TypeScript comparison also matched for all 19 Unicode separator characters and four additional inputs. These supplementary checks are outside the pytest count.
+
+The combined command uses the same local prerequisites and built frontend as the initial run.
+
+```powershell
+backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests/test_sources.py tests/test_retrieval.py tests/test_chat.py tests/test_leads.py tests/test_evals.py tests/test_release.py tests/test_verification.py -v -p no:cacheprovider --tb=short -s
+```
+
+### Remaining release checks
+
+The [release plan](02-plan.md) still requires a person to compare held-out answers with their sources and a smoke test on the intended host. The verifier uses language rules and can still escalate unfamiliar phrasing. Masking protects new writes and reads of older history. This verification did not rewrite existing databases or backups. Review any records retained before the repair when preparing an existing installation for release.

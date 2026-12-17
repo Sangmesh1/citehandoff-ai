@@ -3,6 +3,7 @@
 import { ArrowUp, Headphones, MailPlus, MessagesSquare, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { api, ApiError, describe } from "@/lib/api";
+import { redactContacts } from "@/lib/contacts";
 import type { Citation, Turn, Visitor } from "@/lib/contracts";
 import CitationPanel from "./CitationPanel";
 import LeadConfirmation from "./LeadConfirmation";
@@ -11,11 +12,6 @@ type Request = { message: string; request_id: string };
 type Exchange = Request & { result: Turn };
 const ESCALATE = "Talk to a person";
 const subscribe = () => () => {};
-
-function chatText(text: string) {
-  // Contacts belong in the private review form, including while the chat request is pending.
-  return text.replace(/[^\s@<>]+@[^\s@<>]+|(?<!\w)[+(]?\d(?:[ ().-]*\d){6,}(?!\w)/g, "[contact removed]");
-}
 
 export default function ChatWidget() {
   // A static export can appear before React is listening for the first keystroke.
@@ -71,7 +67,8 @@ export default function ChatWidget() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (message.trim() && !pending) send({message:chatText(message.trim()), request_id:crypto.randomUUID()});
+    // Mask before creating the pending bubble, retry state or network payload.
+    if (message.trim() && !pending) send({message:redactContacts(message.trim()), request_id:crypto.randomUUID()});
   }
 
   function restart() {

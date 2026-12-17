@@ -3,6 +3,7 @@
 import { BookOpen, Check, ChevronRight, Inbox, MessagesSquare, RefreshCw, UserCheck } from "lucide-react";
 import { useEffect, useReducer, useState, type FormEvent } from "react";
 import { api, describe } from "@/lib/api";
+import { redactContacts } from "@/lib/contacts";
 import type { CaseDetail, CaseList, Status } from "@/lib/contracts";
 import { useSession } from "@/lib/session";
 
@@ -37,7 +38,7 @@ function CaseReview({id, operator, refresh, changed}: {
     try {
       await api(`/handoffs/${id}`, {
         method:"PATCH",
-        body:JSON.stringify({expected_status:item.status, status, resolution:status === "resolved" ? note.trim() : null}),
+        body:JSON.stringify({expected_status:item.status, status, resolution:status === "resolved" ? redactContacts(note.trim()) : null}),
       });
       changed(status);
     } catch (problem) {

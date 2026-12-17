@@ -19,6 +19,7 @@ from ..api.schemas import (
     LeadReceipt,
 )
 from ..config import WEEK, Settings, timestamp
+from ..contacts import redact_contacts
 
 PREVIEW_TTL = timedelta(minutes=10)
 FOLLOW_UP = re.compile(
@@ -26,12 +27,6 @@ FOLLOW_UP = re.compile(
     r"|\b(?:request|want|need|arrange|schedule|like|book|get) (?:a )?(?:call[ -]?back|follow[ -]?up)\b",
     re.IGNORECASE,
 )
-CONTACT = re.compile(r"[^\s@<>]+@[^\s@<>]+|(?<!\w)(?:\+|\()?[0-9](?:[ ().-]*[0-9]){6,}(?!\w)")
-
-
-def redact_contacts(text: str) -> str:
-    """Apply before retrieval, history storage or reuse in evaluation examples."""
-    return CONTACT.sub("[contact removed]", text)
 
 
 def public_exchange(question: str, reply: str) -> dict[str, str]:

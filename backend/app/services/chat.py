@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from ..api.schemas import APIError, ChatInput, ChatReply, Citation
 from ..config import Settings, timestamp
+from ..contacts import CONTACT, redact_contacts
 from ..retrieval import hybrid
 from . import citations, handoffs, leads, models, usage
 
@@ -55,6 +56,9 @@ def _needs_plan(question: str, hits: list[hybrid.Hit]) -> bool:
             if n.casefold() not in citations.STOP_WORDS
         )
     if names:
+        # An explicit, unknown plan needs verification, not another request for its name.
+        if citations.product_names(question):
+            return False
         return not (names & citations.terms(question))
     return bool(
         re.search(
@@ -76,7 +80,7 @@ def _decide(db: sqlite3.Connection, config: Settings, data: ChatInput, question:
         (data.conversation_id,),
     ).fetchone()
     following = last is not None and last["outcome"] == "clarify" and not last["proposed_tool"]
-    query = f"{last['question']}\n{question}" if following else question
+    query = f"{redact_contacts(last['question'])}\n{question}" if following else question
     decision = Decision(query)
     try:
         if leads.FOLLOW_UP.search(question) and not re.search(
@@ -128,7 +132,14 @@ def _replay(db: sqlite3.Connection, data: ChatInput, digest: str, at: str) -> Ch
            WHERE c.turn_id=? ORDER BY c.claim_no""",
         (at, saved["id"]),
     ).fetchall()
-    if any(r["version_id"] is None for r in rows) or (saved["outcome"] == "answer" and not rows):
+    if (
+        any(
+            r["version_id"] is None or CONTACT.search(r["section"]) or CONTACT.search(r["quote"])
+            for r in rows
+        )
+        or (saved["outcome"] == "answer" and not rows)
+        or CONTACT.search(saved["reply"])
+    ):
         raise APIError(409, "stale_evidence", "The evidence changed. Ask again for a fresh check.")
     return ChatReply(
         turn_id=saved["id"],
@@ -211,7 +222,7 @@ def _commit(
 
 def respond(db: sqlite3.Connection, config: Settings, data: ChatInput) -> ChatReply:
     digest = hashlib.sha256(data.message.encode()).hexdigest()
-    question = leads.redact_contacts(data.message.strip())
+    question = redact_contacts(data.message.strip())
     cached = _replay(db, data, digest, timestamp(config.now()))
     if cached:
         return cached

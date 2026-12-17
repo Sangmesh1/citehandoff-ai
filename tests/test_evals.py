@@ -1,19 +1,15 @@
 """M5 measurement and evaluation checks. Only the release gate uses actual weights."""
 
 import json
-import os
 import socket
 import sqlite3
-import subprocess
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
-from http.client import HTTPConnection
-from pathlib import Path
 from threading import Event
 
 import pytest
-from app.config import BACKEND, timestamp
+from app.config import timestamp
 from app.main import create_app
 from app.retrieval.hybrid import Hit
 from app.services import citations, evals, models, usage
@@ -34,74 +30,6 @@ def poll(client, auth, run_id, timeout=30):
         assert result["metrics"] is None and result["failures"] == []
         time.sleep(0.15)
     pytest.fail("Evaluation did not finish")
-
-
-@pytest.fixture
-def qwen_port():
-    if os.getenv("CITEHANDOFF_QWEN_PORT"):
-        yield int(os.environ["CITEHANDOFF_QWEN_PORT"])
-        return
-    cache = BACKEND / "model-cache"
-    binary = Path(
-        os.getenv(
-            "CITEHANDOFF_LLAMA_SERVER", cache / "llama-b13377" / "llama-server.exe"
-        )
-    )
-    weights = cache / "Qwen3-1.7B-Q4_K_M.gguf"
-    if not binary.is_file() or not weights.is_file():
-        pytest.fail(
-            "Prepare the local Qwen weights and llama-server or set CITEHANDOFF_QWEN_PORT."
-        )
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    args = [
-        str(binary),
-        "-m",
-        str(weights),
-        "--offline",
-        "--no-webui",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        str(port),
-        "-a",
-        usage.SELECTOR,
-        "-np",
-        "1",
-        "-t",
-        "3",
-        "-c",
-        "8192",
-        "--reasoning-budget",
-        "0",
-        "--jinja",
-    ]
-    server = subprocess.Popen(
-        args,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    try:
-        deadline = time.monotonic() + 60
-        while server.poll() is None and time.monotonic() < deadline:
-            connection = HTTPConnection("127.0.0.1", port, timeout=2)
-            try:
-                connection.request("GET", "/health")
-                if connection.getresponse().status == 200:
-                    break
-            except OSError:
-                pass
-            finally:
-                connection.close()
-            time.sleep(0.25)
-        else:
-            pytest.fail("Local Qwen server did not become ready")
-        yield port
-    finally:
-        server.terminate()
-        server.wait(timeout=15)
 
 
 def test_release_targets_with_local_models(settings, password, db, qwen_port):

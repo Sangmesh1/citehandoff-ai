@@ -1,11 +1,13 @@
 import os
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPConnection
 from pathlib import Path
 
 import pytest
@@ -16,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from app.auth import create_staff
-from app.config import Settings
+from app.config import BACKEND, Settings
 from app.db import connect, migrate
 from app.main import create_app
 
@@ -135,3 +137,73 @@ def offline_search(monkeypatch):
         return np.ones((len(texts), vectors.DIMENSIONS))
 
     monkeypatch.setattr(vectors, "encode", encode)
+
+
+@pytest.fixture(scope="session")
+def qwen_port():
+    from app.services import usage
+
+    if os.getenv("CITEHANDOFF_QWEN_PORT"):
+        yield int(os.environ["CITEHANDOFF_QWEN_PORT"])
+        return
+    cache = BACKEND / "model-cache"
+    binary = Path(
+        os.getenv(
+            "CITEHANDOFF_LLAMA_SERVER", cache / "llama-b13377" / "llama-server.exe"
+        )
+    )
+    weights = cache / "Qwen3-1.7B-Q4_K_M.gguf"
+    if not binary.is_file() or not weights.is_file():
+        pytest.fail(
+            "Prepare the local Qwen weights and llama-server or set CITEHANDOFF_QWEN_PORT."
+        )
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    args = [
+        str(binary),
+        "-m",
+        str(weights),
+        "--offline",
+        "--no-webui",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "-a",
+        usage.SELECTOR,
+        "-np",
+        "1",
+        "-t",
+        "3",
+        "-c",
+        "8192",
+        "--reasoning-budget",
+        "0",
+        "--jinja",
+    ]
+    server = subprocess.Popen(
+        args,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 60
+        while server.poll() is None and time.monotonic() < deadline:
+            connection = HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                connection.request("GET", "/health")
+                if connection.getresponse().status == 200:
+                    break
+            except OSError:
+                pass
+            finally:
+                connection.close()
+            time.sleep(0.25)
+        else:
+            pytest.fail("Local Qwen server did not become ready")
+        yield port
+    finally:
+        server.terminate()
+        server.wait(timeout=15)
