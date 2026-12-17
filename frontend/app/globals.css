@@ -153,9 +153,24 @@ input::placeholder, textarea::placeholder { color: #808ba0; opacity: 1; }
 }
 .account { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 14px; max-width: 38%; overflow-wrap: anywhere; }
 .account span { padding: 4px 10px; color: var(--blue); background: var(--tint); border-radius: 7px; font-size: 12px; }
+.account b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; }
 .quiet { color: var(--muted); font-size: 14px; white-space: nowrap; }
 .quiet:hover { color: var(--blue); }
 .workspace header .quiet { border-left: 1px solid var(--border); padding: 5px 0 5px 24px; }
+.settings-link {
+  display: inline-flex; align-items: center; gap: 7px; color: var(--muted);
+  font-size: 14px; font-weight: 700; text-decoration: none; padding-block: 8px;
+}
+.settings-link:hover, .settings-link[aria-current] { color: var(--blue); }
+@media (max-width: 540px) {
+  .settings-link span { display: none; }
+  .workspace header { gap: 14px; }
+  .settings-link { padding-inline: 5px; }
+}
+@media (max-width: 350px) {
+  .workspace header { gap: 8px; }
+  .workspace header .quiet svg { display: none; }
+}
 .dashboard { padding: 38px var(--gutter) 54px; }
 .dashboard h1 + p { margin-top: 7px; }
 .workspace-id { display: flex; gap: 10px 24px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }

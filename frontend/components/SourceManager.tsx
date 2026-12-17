@@ -2,9 +2,10 @@
 
 import {
   BookOpen, ChevronDown, ChevronRight, CircleHelp, CloudUpload, FileText, Layers,
-  CheckCircle2, LogOut, Plus, X,
+  CheckCircle2, Plus, X,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import StaffHeader from "./StaffHeader";
 import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { api, describe } from "@/lib/api";
 import { setSession, useSession } from "@/lib/session";
@@ -314,10 +315,7 @@ export default function SourceManager() {
   const heading = selected?.state === "draft" ? "Draft preview" : "Source preview";
   return (
     <div className="workspace">
-      <header>
-        <span className="account">{staff.username} <span>Admin</span></span>
-        <button className="quiet" onClick={signOut}><LogOut size={17} /> Sign out</button>
-      </header>
+      <StaffHeader staff={staff} signOut={signOut} />
       <main className="dashboard">
         <h1>Sources</h1>
         <p>Review and publish the documents and FAQs used for search.</p>

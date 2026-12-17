@@ -57,6 +57,12 @@ Choose a region under **Pricing** and pick a plan, or [sign up](http://127.0.0.1
 
 Signup opens **Sources** in a new, empty workspace. Publish an FAQ and choose **Open your live widget** to chat with that business. See [business workspaces](docs/deployment.md#business-workspaces) to add its operator, embed the widget and protect its data. Existing staff can [sign in](http://127.0.0.1:8000/login/) with their usual credentials.
 
+### Manage your account
+
+Open **Workspace → Account settings** or the settings icon in a staff header. [Settings](http://127.0.0.1:8000/settings/) lets both roles change their own display name. The username used for sign-in stays the same. Only admins can change the shared region, currency and plan preference. These settings do not start billing or change the time zone.
+
+An admin can choose **Request deletion**, enter their current password and type `DELETE WORKSPACE`. Submission signs that admin out on all devices and creates a pending request for manual review. Sign in again to view the reference and status. The workspace remains active. See [account request handling](docs/deployment.md#account-request-handling) for the records to protect.
+
 ### Try one answer and one handoff
 
 1. On a fresh test database, [sign in](http://127.0.0.1:8000/login/) as `owner`. Add an FAQ titled **Plans** with question **Atlas monthly price** and answer **The Atlas plan costs $30 per month.** Preview and publish it.
@@ -73,7 +79,7 @@ Prepare [Chromium and the local Qwen files](docs/deployment.md#optional-qwen-and
 .\backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests -v
 ```
 
-The suite combines the [62 baseline checks](docs/evidence-pack.md#stage-4-repair-verification) with [10 SaaS checks](docs/evidence-pack.md#saas-verification). The 39 frozen examples run inside M5. The [walkthrough](docs/walkthrough.md) explains the decisions behind each stage.
+The suite combines the [62 baseline checks](docs/evidence-pack.md#stage-4-repair-verification), [10 SaaS checks](docs/evidence-pack.md#saas-verification) and [11 account checks](docs/evidence-pack.md#account-verification). The 39 frozen examples run inside M5. The [walkthrough](docs/walkthrough.md) explains the decisions behind each stage.
 
 ## Zero-fee deployment
 

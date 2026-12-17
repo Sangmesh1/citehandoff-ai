@@ -1,6 +1,7 @@
 "use client";
 
-import { ChartNoAxesColumn, Inbox, LogOut, MessagesSquare } from "lucide-react";
+import { ChartNoAxesColumn, Inbox, MessagesSquare } from "lucide-react";
+import StaffHeader from "@/components/StaffHeader";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
@@ -29,10 +30,7 @@ export default function OperatorLayout({ children }: { children: ReactNode }) {
   if (staff?.role !== "operator") return null;
   return (
     <div className="workspace">
-      <header>
-        <span className="account">{staff.username}<span>Operator</span></span>
-        <button className="quiet" onClick={logout}><LogOut size={17}/> Sign out</button>
-      </header>
+      <StaffHeader staff={staff} signOut={logout} />
       <nav className="operator-nav" aria-label="Operator">
         {/* The static export serves whole routes. Segment prefetch URLs would return 404. */}
         <Link href="/operator/handoffs/" prefetch={false} aria-current={path.startsWith("/operator/handoffs") ? "page" : undefined}>

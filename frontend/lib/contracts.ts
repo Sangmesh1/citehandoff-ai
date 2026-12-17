@@ -1,4 +1,7 @@
+import type { Region, Tier } from "./markets";
+
 export type Session = {
+  display_name?: string;
   workspace_id?: string;
   username?: string;
   region?: string;
@@ -7,6 +10,25 @@ export type Session = {
   staff_id: string;
   role: "admin" | "operator";
   expires_at: string;
+};
+
+export type DeletionReceipt = {
+  request_id: string;
+  requested_at: string;
+  status: "pending";
+};
+
+export type Account = {
+  staff_id: string;
+  username: string;
+  display_name: string;
+  email: string | null;
+  role: Session["role"];
+  workspace_id: string;
+  region: Region;
+  currency: string;
+  plan: Tier;
+  deletion_request: DeletionReceipt | null;
 };
 
 export type Draft = {

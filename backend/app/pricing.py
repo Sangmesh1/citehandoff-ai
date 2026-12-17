@@ -4,6 +4,7 @@ from typing import Literal
 
 Region = Literal["IN", "US", "GB", "EU"]
 Plan = Literal["free", "starter", "pro"]
+Currency = Literal["INR", "USD", "GBP", "EUR"]
 
 PRICES = {
     "IN": ("INR", "₹", 1499, 4999),

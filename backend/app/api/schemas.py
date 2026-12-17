@@ -1,5 +1,6 @@
 import re
-from typing import Annotated, Literal
+import unicodedata
+from typing import Annotated, Literal, Self
 
 from email_validator import EmailNotValidError, validate_email
 from fastapi import UploadFile
@@ -12,10 +13,11 @@ from pydantic import (
     StringConstraints,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 
 from ..contacts import PHONE_SEPARATOR
-from ..pricing import Plan, Region
+from ..pricing import PRICES, Currency, Plan, Region
 
 Role = Literal["admin", "operator"]
 State = Literal["draft", "published", "retired"]
@@ -65,6 +67,7 @@ class Signup(Input):
 
 
 class Session(BaseModel):
+    display_name: str | None = None
     token: str
     role: Role
     expires_at: str
@@ -76,6 +79,65 @@ class BusinessSession(Session):
     username: str
     region: Region
     plan: Plan
+
+
+class DeletionReceipt(BaseModel):
+    request_id: str
+    requested_at: str
+    status: Literal["pending"] = "pending"
+
+
+class Profile(BaseModel):
+    staff_id: str
+    username: str
+    display_name: str
+    email: str | None
+    role: Role
+    workspace_id: str
+    region: Region
+    currency: Currency
+    plan: Plan
+    deletion_request: DeletionReceipt | None
+
+
+class ProfileUpdate(Input):
+    display_name: str | None = Field(default=None, max_length=100)
+    region: Region | None = None
+    currency: Currency | None = None
+    plan: Plan | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        if (
+            not value
+            or not value.strip()
+            or any(unicodedata.category(c) in {"Cc", "Cf", "Zl", "Zp"} for c in value)
+        ):
+            raise ValueError("Enter a visible name on one line.")
+        return value.strip()
+
+    @model_validator(mode="after")
+    def validate_patch(self) -> Self:
+        if not self.model_fields_set or any(
+            getattr(self, k) is None for k in self.model_fields_set
+        ):
+            raise ValueError("Provide one or more non-null values.")
+        if self.region and self.currency and PRICES[self.region][0] != self.currency:
+            raise ValueError("Region and currency must match.")
+        return self
+
+
+class DeleteRequest(Input):
+    password: str = Field(min_length=1, max_length=1024)
+    confirmed: StrictBool
+
+    @field_validator("confirmed")
+    @classmethod
+    def require_confirmation(cls, value: bool) -> bool:
+        if not value:
+            raise ValueError("Confirmation is required.")
+        return value
 
 
 class Metadata(Input):

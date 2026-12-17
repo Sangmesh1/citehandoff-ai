@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, BookOpenCheck, ChartNoAxesCombined, Check, ChevronDown, FileCheck2, Handshake, Headphones, Inbox, Menu, MessagesSquare, ShieldCheck, UserRoundCheck } from "lucide-react";
+import { ArrowRight, BookOpenCheck, ChartNoAxesCombined, Check, ChevronDown, FileCheck2, Handshake, Headphones, Inbox, Menu, MessagesSquare, Settings, ShieldCheck, UserRoundCheck } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
 import ChatWidget from "./ChatWidget";
@@ -14,6 +14,7 @@ const destinations = [
   [Headphones, "Handoff queue", "/operator/handoffs/"],
   [Inbox, "Lead inbox", "/operator/leads/"],
   [ChartNoAxesCombined, "Evaluation dashboard", "/operator/dashboard/"],
+  [Settings, "Account settings", "/settings/"],
 ] as const;
 
 const steps = [

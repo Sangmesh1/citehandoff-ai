@@ -26,8 +26,23 @@ def initialize(config: Settings) -> list[Settings]:
                 email TEXT UNIQUE COLLATE NOCASE,
                 business_id TEXT NOT NULL REFERENCES businesses(id)
             );
+            CREATE TABLE IF NOT EXISTS staff_profiles (
+                workspace_id TEXT NOT NULL,
+                staff_id TEXT NOT NULL,
+                display_name TEXT NOT NULL CHECK(length(display_name) BETWEEN 1 AND 100),
+                PRIMARY KEY (workspace_id, staff_id)
+            );
+            CREATE TABLE IF NOT EXISTS deletion_requests (
+                id TEXT PRIMARY KEY NOT NULL,
+                workspace_id TEXT NOT NULL,
+                requested_by TEXT NOT NULL,
+                requested_at TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending','cancelled','completed'))
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS pending_workspace_deletion
+                ON deletion_requests(workspace_id) WHERE status = 'pending';
         """)
-        keys = db.execute("SELECT id FROM businesses").fetchall()
+        keys = db.execute("SELECT id FROM businesses WHERE id != 'default'").fetchall()
     return [workspace(config, key[0]) for key in keys if (index.parent / f"{key[0]}.db").is_file()]
 
 
@@ -48,17 +63,28 @@ def registered(config: Settings, name: str) -> sqlite3.Row | None:
 def sign_in(account: Login, root: sqlite3.Connection, config: Settings) -> Session:
     record = registered(config, account.username)
     if record is None:
-        return login(account, root, config)
-    scoped = workspace(config, record["business_id"])
-    with closing(connect(scoped.db_path)) as db:
-        session = login(account.model_copy(update={"username": record["username"]}), db, scoped)
-    return BusinessSession(
-        **session.model_dump(),
-        username=record["username"],
-        workspace_id=scoped.workspace_id,
-        region=record["region"],
-        plan=record["plan"],
-    )
+        session = login(account, root, config)
+        key = "default"
+    else:
+        key = record["business_id"]
+        scoped = workspace(config, key)
+        with closing(connect(scoped.db_path)) as db:
+            session = login(account.model_copy(update={"username": record["username"]}), db, scoped)
+        session = BusinessSession(
+            **session.model_dump(),
+            username=record["username"],
+            workspace_id=key,
+            region=record["region"],
+            plan=record["plan"],
+        )
+    with closing(connect(directory(config.db_path))) as index:
+        profile = index.execute(
+            "SELECT display_name FROM staff_profiles WHERE workspace_id=? AND staff_id=?",
+            (key, session.staff_id),
+        ).fetchone()
+    if profile:
+        session.display_name = profile["display_name"]
+    return session
 
 
 def _insert(

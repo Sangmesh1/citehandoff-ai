@@ -50,6 +50,12 @@ Sign in at `/login/` as the operator and check a synthetic handoff from that wid
 
 Before opening registration to the public, review disk capacity, signup throttling, allowed origins and the handling of account email addresses. The pilot validates email format only. It has no email ownership check, self-service password reset or billing.
 
+### Account request handling
+
+The account directory contains personal information. Protect it alongside the business databases, including on installations with only the default business. On startup the app adds the profile and deletion request tables to existing directories. The default business uses the directory key `default`. Its public widget still uses the original embed without a workspace ID.
+
+The server records one pending deletion request per workspace and revokes every session of the requesting admin. The admin can sign in again to check progress. Other staff continue to work. No notification, automatic deletion or review console is included. Assign a trusted administrator to check `deletion_requests` in the private `directory.db` using read-only access. Match the workspace ID, requester’s staff ID, request ID and time before handling a request under the business’s review process. Preserve audit records and account for backups during review.
+
 ## Optional Qwen and full tests
 
 From the repository root on Windows, run `.\backend\.venv\Scripts\python.exe -m playwright install chromium`. Follow [local passage selection](walkthrough.md#local-passage-selection) for the pinned llama.cpp CPU build and Qwen3-1.7B Q4_K_M weights. The suite starts and stops its own server if the port is unset. Set `CITEHANDOFF_LLAMA_SERVER` for a non-default executable path. To serve with Qwen, start the documented server separately, set `CITEHANDOFF_QWEN_PORT` to its port and restart FastAPI. Keep it private.
@@ -76,7 +82,7 @@ cd backend
 
 ## Backup and rollback
 
-**Registered businesses need a complete backup.** The CLI below snapshots one database. For a multi-business installation, stop the service and other writers, then take an encrypted, off-host copy of `CITEHANDOFF_DB` and its entire adjacent `<database filename>.workspaces/` folder together, including any SQLite sidecar files. By default, `citehandoff.db.workspaces/directory.db` holds usernames, emails and plan selections. Each `<workspace_id>.db` holds that business's staff and support records. Keep the folder private and preserve its name relative to the database. Rehearse recovery to a fresh location, sign into two different businesses and confirm each can see only its own sources and cases before resuming service.
+**Include the account directory in every backup.** The CLI below snapshots one database. Stop the service and other writers, then take an encrypted, off-host copy of `CITEHANDOFF_DB` and its entire adjacent `<database filename>.workspaces/` folder together, including any SQLite sidecar files. By default, `citehandoff.db.workspaces/directory.db` holds registration details, display names, workspace preferences and deletion requests. Each `<workspace_id>.db` holds that business's staff and support records. Keep the folder private and preserve its name relative to the database. Rehearse recovery to a fresh location, verify pending requests and make sure a restore cannot reactivate revoked sessions. On multi-business installations, sign into two different businesses and confirm each can see only its own sources and cases before resuming service.
 
 Generate a Fernet key once and inject it through the server environment. The [local rehearsal](walkthrough.md#back-up-and-restore) includes a disposable-key example. A lost key makes encrypted snapshots unusable. Keep the current key for recovery.
 

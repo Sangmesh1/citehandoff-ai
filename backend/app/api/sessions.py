@@ -18,12 +18,12 @@ def prices(region: Region = "IN") -> dict:
     return pricing(region)
 
 
-@router.post("/auth/signup", status_code=201)
+@router.post("/auth/signup", status_code=201, response_model_exclude_none=True)
 def signup(data: Signup, db: Database, config: Config) -> BusinessSession:
     return accounts.signup(data, db, config)
 
 
-@router.post("/sessions", status_code=201)
+@router.post("/sessions", status_code=201, response_model_exclude_none=True)
 def sign_in(account: Login, db: Database, config: Config) -> BusinessSession | Session:
     return accounts.sign_in(account, db, config)
 

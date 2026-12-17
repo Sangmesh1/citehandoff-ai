@@ -14,7 +14,7 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import accounts
-from .api import chat, evals, handoffs, leads, metrics, sessions, sources
+from .api import account, chat, evals, handoffs, leads, metrics, sessions, sources
 from .api.schemas import APIError
 from .config import MAX_FILE_BYTES, Settings
 from .db import connect, migrate
@@ -24,6 +24,8 @@ from .services.leads import access_log_filter
 PREFIX = "/api/v1"
 LOGIN = f"{PREFIX}/sessions"
 SIGNUP = f"{PREFIX}/auth/signup"
+ACCOUNT = f"{PREFIX}/account"
+DELETE_REQUEST = f"{ACCOUNT}/delete-request"
 SIGNUP_ERRORS = {
     "username": "Use 3–64 letters, numbers, dots, underscores or hyphens. Start with a letter or number.",
     "password": "Enter a password of at least 12 characters.",
@@ -40,7 +42,7 @@ LEADS = f"{PREFIX}/leads"
 PREVIEW = f"{LEADS}/preview"
 RUNS = f"{PREFIX}/evals/runs"
 METRICS = f"{PREFIX}/metrics"
-LIMITS = {LOGIN: 12, SIGNUP: 12, VISITORS: 20, CHAT: 60, LEADS: 60, PREVIEW: 60}
+LIMITS = {LOGIN: 12, SIGNUP: 12, DELETE_REQUEST: 10, VISITORS: 20, CHAT: 60, LEADS: 60, PREVIEW: 60}
 MESSAGES = {
     400: ("bad_request", "The request could not be read."),
     404: ("not_found", "Resource not found."),
@@ -101,7 +103,20 @@ class RequestLimits:
                 return await error(429)(scope, receive, send)
             recent.append(now)
         if (
-            path in (LOGIN, SIGNUP, FAQ, UPLOAD, VISITORS, CHAT, LEADS, PREVIEW, RUNS)
+            path
+            in (
+                LOGIN,
+                SIGNUP,
+                ACCOUNT,
+                DELETE_REQUEST,
+                FAQ,
+                UPLOAD,
+                VISITORS,
+                CHAT,
+                LEADS,
+                PREVIEW,
+                RUNS,
+            )
             or path.startswith(QUEUE + "/")
             or (
                 path.startswith(f"{PREFIX}/sources/versions/")
@@ -204,6 +219,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "cursor",
             "state",
             "username",
+            "display_name",
+            "currency",
             "email",
             "region",
             "plan",
@@ -229,6 +246,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         message = "Check the submitted fields."
         if request.url.path.rstrip("/") == SIGNUP:
             message = SIGNUP_ERRORS.get(field, message)
+        elif request.url.path.rstrip("/") in (ACCOUNT, DELETE_REQUEST):
+            message = {
+                "display_name": "Enter a display name of 1–100 visible characters.",
+                "confirmed": "Explicit confirmation is required.",
+                "password": "Enter your current password.",
+                "region": "Choose a supported pricing region.",
+                "currency": "Choose a currency that matches the region.",
+                "plan": "Choose a listed plan.",
+            }.get(field, message)
         return error(422, "invalid_field", message, field)
 
     @app.exception_handler(HTTPException)
@@ -244,6 +270,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return error(500)
 
     app.include_router(sessions.router, prefix=PREFIX)
+    app.include_router(account.router, prefix=PREFIX)
     app.include_router(sources.router, prefix=PREFIX)
     app.include_router(chat.router, prefix=PREFIX)
     app.include_router(handoffs.router, prefix=PREFIX)

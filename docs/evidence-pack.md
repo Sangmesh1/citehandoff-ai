@@ -1,6 +1,6 @@
 # CiteHandoff AI — Evidence pack
 
-The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2, 4 and 5, Stage 3 milestones M2 through M5 and the SaaS work. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
+The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2, 4 and 5, Stage 3 milestones M2 through M5, the SaaS layer and account management. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
 
 | Stage | Task | Model | Reasoning Effort | Key Decisions | Artifacts | Test Results |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | 4 | Verify M1–M5 and recheck both repairs | GPT-6.3 Astra | Extra High | Require complete, consistent evidence. Mask pasted numbers in the browser and on the server. Keep the frozen suite separate. | [Initial audit](#stage-4-verification), [repair results](#stage-4-repair-verification), [regressions](../tests/test_verification.py), [walkthrough](walkthrough.md#stage-4-repairs) | 29/29 original and 33/33 new checks passed. Both reported blockers closed locally. |
 | 5 | Ship the release package | GPT-6.3 Astra | Extra High | Document a local pilot, conditional free cloud hosting and rollback. Separate measured results from human approval. | [README](../README.md), [deployment](deployment.md), [review sheet](human-review.md), [release checklist](release-checklist.md), [walkthrough](walkthrough.md) and [release evidence](#stage-5-release-package) | 62/62 passed in 233.65 seconds. Local rehearsal passed. Human review and target-host verification pending. |
 | SaaS | Public pricing, business signup and staff access | GPT-6.3 Astra | Extra High | Default to INR, carry plan choices into signup, isolate each business and preserve roles. | [Prices](../backend/app/pricing.py), [accounts](../backend/app/accounts.py), [landing page](../frontend/components/Landing.tsx), [signup](../frontend/app/signup/page.tsx), [tests](../tests/test_saas.py), [results](#saas-verification) | 62/62 baseline and 10/10 new checks passed in 238.05 seconds. Local pilot only. |
+| Accounts | Workspace and account management | GPT-6.3 Astra | Extra High | Personal display names, admin-only workspace changes, password recheck, pending deletion and session revocation. | [API](../backend/app/api/account.py), [settings](../frontend/app/settings/page.tsx), [tests](../tests/test_account_crud.py), [results](#account-verification) | 72/72 existing and 11/11 new checks passed in 156.30 seconds. |
 
 ## M1 verification · 16 December 2026
 
@@ -282,3 +283,29 @@ The [release plan](02-plan.md) still requires a person to compare held-out answe
 **Extra local checks.** In Chromium, pricing recovered from a simulated 503, the chosen region survived a reload, and a failed sign-in left the requested operator route accessible after a valid login. In a separate rehearsal, two businesses retained EU and Pro Scale after restart. We created one operator for each through the CLI and sent a real handoff from a browser through [embed.js](../frontend/public/embed.js). Only the intended operator saw that case. Both admins were denied access to the queue. We repeated the account and queue checks after restoring an encrypted offline copy of the synthetic databases and directory to a fresh location. That rehearsal used a temporary archive outside the single-database CLI.
 
 **Pilot limits.** Email ownership and account recovery are outside this flow. [Backup and rollback](deployment.md#backup-and-rollback) must cover the default database, the private account directory and every business database. Business hours and allowed embedding origins are still configured per installation. Human approval and [target-host checks](release-checklist.md#target-host) remain open.
+
+## Account verification
+
+**17 December 2026 · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+[API](../backend/app/api/account.py) · [Validation](../backend/app/api/schemas.py) · [Account service](../backend/app/services/account.py) · [Directory schema](../backend/app/accounts.py) · [Settings](../frontend/app/settings/page.tsx) · [Confirmation dialog](../frontend/components/DeletionRequest.tsx) · [Tests](../tests/test_account_crud.py) · [Walkthrough](walkthrough.md#workspace-and-account-management)
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/v1/account` | Returns the signed-in staff ID, username, display name, email if present, role, workspace ID, region, currency, plan and pending request, if any. Credentials and token digests are excluded. |
+| `PATCH /api/v1/account` | Accepts a nonempty subset of `display_name`, `region`, `currency` and `plan`. Display names are trimmed and limited to 100 characters. Only admins can update the workspace. Region and currency must match when supplied together. Either one selects its counterpart. Returns the saved profile. |
+| `POST /api/v1/account/delete-request` | Requires an admin, a valid current password and the JSON boolean `confirmed: true`. The UI also requires the exact phrase `DELETE WORKSPACE`. Returns `202` with `request_id`, `requested_at` and `status` set to `pending` after the transaction commits. |
+
+Invalid or revoked staff sessions return `401`. Wrong passwords and insufficient permissions return `403`. A second pending request returns `409`. Invalid fields return `422`. Deletion attempts are limited to ten per minute per client IP. The server records the request and revokes the requesting admin’s sessions together. Existing sources, conversations, cases, leads, audit references, other staff sessions and other businesses remain in place.
+
+| Test group | Passed | Coverage |
+| --- | ---: | --- |
+| Existing checks | 72/72 | 29 milestone tests, 33 Stage 4 regressions and 10 SaaS tests, all unchanged |
+| Account API | 9/9 | Registered and default profiles, restart and isolation, operator scope, invalid updates, visitor rejection, password and confirmation gates, revocation, rollback and concurrent requests |
+| Chromium | 2/2 | Admin navigation, saved preferences, sign-out, cancel, incorrect phrase and password, confirmation, pending status after sign-in and mobile operator permissions |
+
+**Full run.** 83/83 tests passed in 156.30 seconds with zero failures or skips. The Next.js static export, TypeScript, ESLint and Ruff checks passed. Inside M5, all 39 frozen cases passed in 76.52 seconds. All 20 answers were correct and supported. The system made all 10 required handoffs, saved each of the five confirmed leads once and saved none of the four unconfirmed attempts. The 53 MiniLM and 22 Qwen3-1.7B calls recorded zero failures and $0 in model fees.
+
+**Additional checks.** The exported settings page fit 12 viewport widths from 320 to 1,440 pixels. The first admin browser test targeted the compact sign-in form during navigation. Waiting for the dedicated login heading fixed the test. We also upgraded a synthetic directory matching the previous schema and restored an encrypted offline snapshot taken after a deletion request. The saved profile and pending receipt survived. The revoked token stayed invalid.
+
+**Operational limit.** The request remains pending for [manual handling](deployment.md#account-request-handling). There is no automatic erasure, email notification or separate approval console. Recovery must include the account directory. Human sign-off and verification on the intended host remain open.

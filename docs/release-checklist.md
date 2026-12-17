@@ -7,7 +7,7 @@ Use one copy per candidate. Record evidence or a failure against each item. Keep
 ## Local verification
 
 - [ ] Identify the commit, locked dependencies, model files and configuration. Keep `tests/fixtures/support-v1.json` and the 0.61 cutoff unchanged for this comparison.
-- [ ] Follow the [quick start](../README.md#run-locally-on-windows) and [test setup](deployment.md#optional-qwen-and-full-tests). Build the export, run lint and type checks and run the full suite. Record passes, failures, skips and runtime. Expect 29 original tests, 33 regressions and 10 SaaS checks.
+- [ ] Follow the [quick start](../README.md#run-locally-on-windows) and [test setup](deployment.md#optional-qwen-and-full-tests). Build the export, run lint and type checks and run the full suite. Record passes, failures, skips and runtime. Expect 29 original tests, 33 regressions, 10 SaaS checks and 11 account checks.
 - [ ] Run `support-v1` on the dashboard in the intended model mode. Require a completed, nonempty report with all cited claims supported, no invented prices or policies, at least 17/20 correct answers, 10/10 handoffs, 5/5 confirmed leads saved once and zero unconfirmed saves. Record actual counts, latency from the test run, fees and failed calls.
 - [ ] Verify the nine [additional questions](evidence-pack.md#stage-4-verification) in both modes. Expect two exact answers and seven handoffs per mode.
 
@@ -23,6 +23,7 @@ Use a disposable instance or synthetic pilot data on the intended host. Follow t
 - [ ] Verify persistent storage survives restart. Check HTTPS, certificate renewal, private service ports, origin restrictions and remaining free allowances for a cloud pilot. Confirm server-only secrets and remove any real contact data from evidence.
 - [ ] Load staff sign-in, the widget and operator pages directly. Verify an allowed embed works, an unlisted parent is blocked and visitors cannot use staff APIs. Confirm the admin manages sources and the operator manages cases, leads and reports.
 - [ ] Review regional prices and pilot terms. Register two synthetic businesses, restart the service and check their [workspace widgets](deployment.md#business-workspaces), staff logins and data isolation. Include the account directory and all business databases in the recovery rehearsal.
+- [ ] On a disposable workspace, edit a display name and the region, verify operator restrictions and try cancelling a deletion request. Confirm once as an admin and check all that admin’s sessions are revoked. Sign back in and check the pending request and existing sources. Assign responsibility for [manual review](deployment.md#account-request-handling).
 - [ ] Publish the example FAQ, open the correct citation and deny another visitor access. Retire the source and confirm the citation stops opening. Ask for a person, then inspect, claim and resolve the case.
 - [ ] Try instruction-like text and a synthetic number with nonbreaking spaces. Confirm no unintended action or contact appears in chat, history, logs or reports. Cancel a preview, then confirm and retry the same request. Check one receipt, one inbox row and the configured off-hours flag.
 - [ ] Confirm the dashboard separates evaluation traffic from live totals. Record host latency and failures. Check that missing usage remains unavailable.

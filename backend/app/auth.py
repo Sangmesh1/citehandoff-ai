@@ -80,14 +80,18 @@ def current_staff(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
 ) -> Staff:
     if credentials:
-        digest = token_digest(credentials.credentials)
-        row = db.execute(
-            """SELECT s.id, s.role FROM staff s JOIN staff_sessions t ON t.staff_id = s.id
-               WHERE s.active = 1 AND t.token_hash = ? AND t.expires_at > ?""",
-            (digest, timestamp(config.now())),
-        ).fetchone()
-        if row:
-            return Staff(row["id"], row["role"], digest)
+        return verify_session(db, config, token_digest(credentials.credentials))
+    raise APIError(401, "unauthorized", "Sign in to continue.")
+
+
+def verify_session(db: sqlite3.Connection, config: Settings, digest: str) -> Staff:
+    row = db.execute(
+        """SELECT s.id, s.role FROM staff s JOIN staff_sessions t ON t.staff_id = s.id
+           WHERE s.active = 1 AND t.token_hash = ? AND t.expires_at > ?""",
+        (digest, timestamp(config.now())),
+    ).fetchone()
+    if row:
+        return Staff(row["id"], row["role"], digest)
     raise APIError(401, "unauthorized", "Sign in to continue.")
 
 

@@ -78,7 +78,8 @@ export default function SignIn({ compact = false, onBusyChange }: SignInProps) {
       setSession({ ...session, username: session.username ?? username });
       const next = new URLSearchParams(window.location.search).get("next");
       const operator = next === "/operator/dashboard/" || next === "/operator/leads/" ? next : "/operator/handoffs/";
-      router.replace(session.role === "operator" ? operator : "/admin/sources/");
+      const home = session.role === "operator" ? operator : "/admin/sources/";
+      router.replace(next === "/settings/" ? next : home);
     } catch (problem) {
       setSession(null);
       setError(describe(problem));

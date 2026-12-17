@@ -4,13 +4,8 @@ import { ArrowRight, Check, ChevronDown, Globe2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { api } from "@/lib/api";
+import { markets, type Region, type Tier } from "@/lib/markets";
 
-const markets = {
-  IN: ["India", "INR"], US: ["United States", "USD"],
-  GB: ["United Kingdom", "GBP"], EU: ["Europe", "EUR"],
-};
-type Region = keyof typeof markets;
-type Tier = "free" | "starter" | "pro";
 type Catalog = {
   region: Region;
   currency: string;
