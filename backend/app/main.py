@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from . import accounts
 from .api import chat, evals, handoffs, leads, metrics, sessions, sources
 from .api.schemas import APIError
 from .config import MAX_FILE_BYTES, Settings
@@ -22,6 +23,14 @@ from .services.leads import access_log_filter
 
 PREFIX = "/api/v1"
 LOGIN = f"{PREFIX}/sessions"
+SIGNUP = f"{PREFIX}/auth/signup"
+SIGNUP_ERRORS = {
+    "username": "Use 3–64 letters, numbers, dots, underscores or hyphens. Start with a letter or number.",
+    "password": "Enter a password of at least 12 characters.",
+    "email": "Enter a valid work email address.",
+    "region": "Choose a supported pricing region.",
+    "plan": "Choose a listed plan.",
+}
 UPLOAD = f"{PREFIX}/sources/uploads"
 FAQ = f"{PREFIX}/sources/faqs"
 VISITORS = f"{PREFIX}/conversations"
@@ -31,7 +40,7 @@ LEADS = f"{PREFIX}/leads"
 PREVIEW = f"{LEADS}/preview"
 RUNS = f"{PREFIX}/evals/runs"
 METRICS = f"{PREFIX}/metrics"
-LIMITS = {LOGIN: 12, VISITORS: 20, CHAT: 60, LEADS: 60, PREVIEW: 60}
+LIMITS = {LOGIN: 12, SIGNUP: 12, VISITORS: 20, CHAT: 60, LEADS: 60, PREVIEW: 60}
 MESSAGES = {
     400: ("bad_request", "The request could not be read."),
     404: ("not_found", "Resource not found."),
@@ -92,7 +101,7 @@ class RequestLimits:
                 return await error(429)(scope, receive, send)
             recent.append(now)
         if (
-            path in (LOGIN, FAQ, UPLOAD, VISITORS, CHAT, LEADS, PREVIEW, RUNS)
+            path in (LOGIN, SIGNUP, FAQ, UPLOAD, VISITORS, CHAT, LEADS, PREVIEW, RUNS)
             or path.startswith(QUEUE + "/")
             or (
                 path.startswith(f"{PREFIX}/sources/versions/")
@@ -129,8 +138,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         migrate(config.db_path)
-        with closing(connect(config.db_path)) as db:
-            evaluations.recover(db, config)
+        for scoped in [config, *accounts.initialize(config)]:
+            if scoped.workspace_id:
+                migrate(scoped.db_path)
+            with closing(connect(scoped.db_path)) as db:
+                evaluations.recover(db, scoped)
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="evaluation") as worker:
             app.state.eval_worker = worker
             yield
@@ -143,6 +155,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def response_headers(request: Request, call_next):
         if request.url.path.startswith("/api/") and request.query_params:
             is_list = request.method == "GET" and request.url.path in (
+                f"{PREFIX}/pricing",
                 f"{PREFIX}/sources",
                 QUEUE,
                 LEADS,
@@ -191,6 +204,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "cursor",
             "state",
             "username",
+            "email",
+            "region",
+            "plan",
             "password",
             "conversation_id",
             "request_id",
@@ -210,7 +226,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "to",
         }:
             field = None
-        return error(422, "invalid_field", "Check the submitted fields.", field)
+        message = "Check the submitted fields."
+        if request.url.path.rstrip("/") == SIGNUP:
+            message = SIGNUP_ERRORS.get(field, message)
+        return error(422, "invalid_field", message, field)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

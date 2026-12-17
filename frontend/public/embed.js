@@ -2,7 +2,8 @@
 (() => {
   const script = document.currentScript;
   if (!script?.src || document.getElementById("citehandoff-support")) return;
-  const widget = new URL("/widget/", script.src).href;
+  const widget = new URL("/widget/", script.src);
+  if (script.hasAttribute("data-workspace")) widget.searchParams.set("workspace", script.dataset.workspace);
   function mount() {
     const container = document.createElement("div");
     container.id = "citehandoff-support";
@@ -29,7 +30,7 @@
     button.setAttribute("aria-controls", "chat");
     button.setAttribute("aria-expanded", "false");
     button.addEventListener("click", () => {
-      if (!frame.src) frame.src = widget;
+      if (!frame.src) frame.src = widget.href;
       frame.hidden = !frame.hidden;
       button.setAttribute("aria-expanded", String(!frame.hidden));
       button.textContent = frame.hidden ? "Chat with us" : "Close chat";

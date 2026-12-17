@@ -15,6 +15,7 @@ from pydantic import (
 )
 
 from ..contacts import PHONE_SEPARATOR
+from ..pricing import Plan, Region
 
 Role = Literal["admin", "operator"]
 State = Literal["draft", "published", "retired"]
@@ -38,11 +39,43 @@ class Login(Input):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class Signup(Input):
+    username: Annotated[Username, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]{2,63}$")]
+    email: Annotated[Text, Field(max_length=254)]
+    password: str = Field(min_length=12, max_length=1024)
+    region: Region = "IN"
+    plan: Plan = "free"
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        try:
+            return validate_email(
+                value, check_deliverability=False, allow_smtputf8=False
+            ).ascii_email.lower()
+        except EmailNotValidError as exc:
+            raise ValueError("Use a valid email address.") from exc
+
+    @field_validator("password")
+    @classmethod
+    def valid_password(cls, value: str) -> str:
+        if len(value.strip()) < 12 or any(ord(char) < 32 for char in value):
+            raise ValueError("Use at least 12 characters.")
+        return value
+
+
 class Session(BaseModel):
     token: str
     role: Role
     expires_at: str
     staff_id: str
+
+
+class BusinessSession(Session):
+    workspace_id: str
+    username: str
+    region: Region
+    plan: Plan
 
 
 class Metadata(Input):

@@ -1,6 +1,6 @@
 # CiteHandoff AI — Evidence pack
 
-The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2, 4 and 5 and for Stage 3 milestones M2 through M5. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
+The builder supplied **GPT-6.3 Astra · Extra High** as the project label for Stages 1, 2, 4 and 5, Stage 3 milestones M2 through M5 and the SaaS work. The original M1 record is unchanged. The app uses local MiniLM for search and optionally Qwen3-1.7B for passage selection and follow-up suggestions.
 
 | Stage | Task | Model | Reasoning Effort | Key Decisions | Artifacts | Test Results |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -13,6 +13,7 @@ The builder supplied **GPT-6.3 Astra · Extra High** as the project label for St
 | 3 · M5 | Build evaluations, cost reporting and deployment rehearsal | GPT-6.3 Astra | Extra High | Pin 39 disjoint cases, grade exact evidence and writes, isolate synthetic activity, separate costs by purpose and restore an encrypted SQLite snapshot to a new volume. | [Migration 005](../backend/app/migrations/005_evals_usage.sql), [evaluation service](../backend/app/services/evals.py), [usage service](../backend/app/services/usage.py), [runs API](../backend/app/api/evals.py), [metrics API](../backend/app/api/metrics.py), [CLI](../backend/app/cli.py), [suite](../tests/fixtures/support-v1.json), [dashboard](../frontend/app/operator/dashboard/page.tsx), [evaluation tests](../tests/test_evals.py), [release tests](../tests/test_release.py) and [walkthrough](walkthrough.md) | 7 M5 cases and 22 earlier cases passed in 111.99 seconds |
 | 4 | Verify M1–M5 and recheck both repairs | GPT-6.3 Astra | Extra High | Require complete, consistent evidence. Mask pasted numbers in the browser and on the server. Keep the frozen suite separate. | [Initial audit](#stage-4-verification), [repair results](#stage-4-repair-verification), [regressions](../tests/test_verification.py), [walkthrough](walkthrough.md#stage-4-repairs) | 29/29 original and 33/33 new checks passed. Both reported blockers closed locally. |
 | 5 | Ship the release package | GPT-6.3 Astra | Extra High | Document a local pilot, conditional free cloud hosting and rollback. Separate measured results from human approval. | [README](../README.md), [deployment](deployment.md), [review sheet](human-review.md), [release checklist](release-checklist.md), [walkthrough](walkthrough.md) and [release evidence](#stage-5-release-package) | 62/62 passed in 233.65 seconds. Local rehearsal passed. Human review and target-host verification pending. |
+| SaaS | Public pricing, business signup and staff access | GPT-6.3 Astra | Extra High | Default to INR, carry plan choices into signup, isolate each business and preserve roles. | [Prices](../backend/app/pricing.py), [accounts](../backend/app/accounts.py), [landing page](../frontend/components/Landing.tsx), [signup](../frontend/app/signup/page.tsx), [tests](../tests/test_saas.py), [results](#saas-verification) | 62/62 baseline and 10/10 new checks passed in 238.05 seconds. Local pilot only. |
 
 ## M1 verification · 16 December 2026
 
@@ -250,3 +251,34 @@ The [release plan](02-plan.md) still requires a person to compare held-out answe
 | Human review preparation | A separate MiniLM-only replay produced 20 answers with matching opened quotes, 10 handoffs and nine lead outcomes in disposable databases. The [worksheet](human-review.md) contains synthetic outputs and links to the frozen evidence. Its review fields are blank. |
 
 **Release decision pending.** Complete the [review and release checklist](release-checklist.md) for the intended build and model mode. Verify the actual host, storage, secrets, HTTPS if public, and scheduled off-host backups. The [deployment guide](deployment.md) describes a conditional cloud path. Account eligibility, capacity, costs on that account and recovery on the target host remain unverified.
+
+## SaaS verification
+
+**17 December 2026 · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+[Public page](../frontend/components/Landing.tsx) · [Plan selector](../frontend/components/Plans.tsx) · [Signup](../frontend/app/signup/page.tsx) · [Staff login](../frontend/app/login/page.tsx) · [API](../backend/app/api/sessions.py) · [Workspace routing](../backend/app/db.py) · [Tests](../tests/test_saas.py)
+
+### API and account boundaries
+
+- `GET /api/v1/pricing` returns India by default. The `region` query accepts `IN`, `US`, `GB` or `EU`. Each response includes a currency, symbol and three plans with whole-unit monthly prices. [The rates](../README.md#try-the-business-signup-flow) are illustrative. No exchange-rate service, card collection, subscription charges or plan-specific access rules were added.
+- `POST /api/v1/auth/signup` requires JSON with `username`, `email` and `password`. Supply `region` and `plan` or accept `IN` and `free`. The other plans are `starter` and `pro`. Usernames use 3–64 ASCII letters, digits, dots, underscores or hyphens and must start with a letter or digit. Passwords require at least 12 characters after trimming. The server checks email format and rejects extra fields such as `role`.
+- A successful signup returns `201` with an admin session, username, workspace ID, region and plan. Duplicate usernames or emails return `409 account_exists`. Invalid fields return `422 invalid_field`. The server limits signup attempts to 12 per minute per client IP. Staff still use `POST /api/v1/sessions` and `DELETE /api/v1/sessions/current`.
+- The [widget](../frontend/components/ChatWidget.tsx) sends `X-CiteHandoff-Workspace` when starting a conversation for a registered business. A public ID selects a database. Protected requests must present a complete, unexpired token that matches its stored digest. Staff access also requires the correct role.
+
+### Checks on the local build
+
+| Group | Result | Evidence |
+| --- | ---: | --- |
+| M1–M5 | 29/29 | Existing staff, sources, retrieval, chat, leads, evaluation and recovery checks |
+| Stage 4 | 33/33 | Both audit modes, additional citation checks and contact protection |
+| Regional prices | 4/4 | Exact names of currencies, symbols, amounts, default region and invalid or repeated region rejection |
+| Accounts and isolation | 4/4 | Argon2id, session expiry and revocation, input checks, duplicates, concurrent signup, rollback, separate business evidence and operator permissions |
+| Browser | 2/2 | Example citation and live handoff, plan selection, signup, sign-out and login, mobile menu, overflow and duplicate feedback |
+
+**Combined run.** 72/72 passed in 238.05 seconds with no failures or skips. The original 62 checks are unchanged. The 39 frozen evaluation cases ran within M5 in 129.62 seconds. All 20 answers were correct and supported, all 10 required handoffs succeeded, five confirmed leads were each saved once and all four unconfirmed attempts left no lead. The 53 MiniLM and 22 Qwen3-1.7B calls recorded zero failures and $0 in model fees. The production export, ESLint, TypeScript and Ruff checks passed. The dependency manifests and lockfiles are unchanged.
+
+**Issues found during verification.** An initial mobile check caught a pricing card inheriting a horizontal staff layout. After scoping the layout, the exported landing page fit eight widths from 320 to 1,440 pixels. The first combined run passed 70/72. A shortcut could open before sign-in finished, so the landing page now disables staff navigation during sign-in. The new duplicate check also matched a Next.js navigation announcement. It now checks the alert inside the signup form. Both targeted retests passed before the combined rerun.
+
+**Extra local checks.** In Chromium, pricing recovered from a simulated 503, the chosen region survived a reload, and a failed sign-in left the requested operator route accessible after a valid login. In a separate rehearsal, two businesses retained EU and Pro Scale after restart. We created one operator for each through the CLI and sent a real handoff from a browser through [embed.js](../frontend/public/embed.js). Only the intended operator saw that case. Both admins were denied access to the queue. We repeated the account and queue checks after restoring an encrypted offline copy of the synthetic databases and directory to a fresh location. That rehearsal used a temporary archive outside the single-database CLI.
+
+**Pilot limits.** Email ownership and account recovery are outside this flow. [Backup and rollback](deployment.md#backup-and-rollback) must cover the default database, the private account directory and every business database. Business hours and allowed embedding origins are still configured per installation. Human approval and [target-host checks](release-checklist.md#target-host) remain open.

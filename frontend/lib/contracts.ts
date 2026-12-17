@@ -1,4 +1,8 @@
 export type Session = {
+  workspace_id?: string;
+  username?: string;
+  region?: string;
+  plan?: string;
   token: string;
   staff_id: string;
   role: "admin" | "operator";

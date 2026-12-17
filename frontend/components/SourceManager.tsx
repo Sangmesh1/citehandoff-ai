@@ -246,7 +246,7 @@ export default function SourceManager() {
 
   useEffect(() => {
     if (!staff || staff.role !== "admin") {
-      router.replace("/");
+      router.replace("/login/?next=/admin/sources/");
       return;
     }
     const controller = new AbortController();
@@ -321,6 +321,12 @@ export default function SourceManager() {
       <main className="dashboard">
         <h1>Sources</h1>
         <p>Review and publish the documents and FAQs used for search.</p>
+        {staff.workspace_id && (
+          <p className="workspace-id">
+            <a href={`/widget/?workspace=${staff.workspace_id}`} target="_blank" rel="noreferrer">Open your live widget ↗</a>
+            <span>Workspace ID <code>{staff.workspace_id}</code></span>
+          </p>
+        )}
         {error && <p role="alert" className="error">{error}</p>}
         <div className="columns">
           <div ref={editor} className="sidebar">

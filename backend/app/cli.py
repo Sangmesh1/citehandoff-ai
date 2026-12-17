@@ -9,6 +9,8 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from . import accounts
+from .api.schemas import APIError, Login
 from .auth import create_staff
 from .config import Settings
 from .db import MIGRATIONS, connect, migrate
@@ -85,6 +87,7 @@ def main() -> None:
     provision = commands.add_parser("create-staff")
     provision.add_argument("username")
     provision.add_argument("--role", choices=["admin", "operator"], required=True)
+    provision.add_argument("--workspace", help="Public ID of a registered business")
     args = parser.parse_args()
     if args.command == "prepare-search":
         from .retrieval.vectors import prepare_model
@@ -103,7 +106,8 @@ def main() -> None:
         except (ValueError, InvalidToken, OSError, sqlite3.Error) as exc:
             parser.error(str(exc) or "Snapshot authentication failed. Check the file and key.")
         return
-    path = Settings().db_path
+    config = Settings()
+    path = config.db_path
     migrate(path)
     if args.command == "migrate":
         print("Database is up to date.")
@@ -114,7 +118,16 @@ def main() -> None:
         parser.error("Passwords do not match.")
     with closing(connect(path)) as db:
         try:
-            create_staff(db, args.username, password, args.role)
+            accounts.initialize(config)
+            account = Login(username=args.username, password=password)
+            if args.workspace:
+                accounts.provision(config, args.workspace, account, args.role)
+            elif accounts.registered(config, account.username):
+                parser.error("That username is already in use.")
+            else:
+                create_staff(db, args.username, password, args.role)
+        except APIError as exc:
+            parser.error(exc.message)
         except sqlite3.IntegrityError:
             parser.error("That username is already in use.")
         except ValueError:

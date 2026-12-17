@@ -48,16 +48,23 @@ def login(account: Login, db: sqlite3.Connection, config: Settings) -> Session:
         row = None
     if row is None:
         raise APIError(401, "invalid_credentials", "Check your username and password.")
+    with db:
+        return issue_session(db, config, row["id"], row["role"])
+
+
+def issue_session(db: sqlite3.Connection, config: Settings, staff_id: str, role: Role) -> Session:
+    """Caller owns the transaction, including account creation on signup."""
     now = config.now()
     token = secrets.token_urlsafe(32)
+    if config.workspace_id:
+        token = f"{config.workspace_id}.{token}"
     expires_at = timestamp(now + config.session_lifetime)
-    with db:
-        db.execute("DELETE FROM staff_sessions WHERE expires_at <= ?", (timestamp(now),))
-        db.execute(
-            "INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES (?,?,?)",
-            (token_digest(token), row["id"], expires_at),
-        )
-    return Session(token=token, role=row["role"], expires_at=expires_at, staff_id=row["id"])
+    db.execute("DELETE FROM staff_sessions WHERE expires_at <= ?", (timestamp(now),))
+    db.execute(
+        "INSERT INTO staff_sessions (token_hash, staff_id, expires_at) VALUES (?,?,?)",
+        (token_digest(token), staff_id, expires_at),
+    )
+    return Session(token=token, role=role, expires_at=expires_at, staff_id=staff_id)
 
 
 @dataclass(frozen=True)

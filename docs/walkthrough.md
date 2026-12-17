@@ -359,3 +359,19 @@ A person still needs to check the held-out replies against their sources, and th
 **How we checked it.** We used a fresh temporary database, created both roles, signed in, published the FAQ and tried the two questions. We opened the quote and checked that the operator received the annual question. An encrypted backup restored the citation and case to a fresh database. The rebuilt site and all 62 automated checks passed. The [Stage 5 evidence](evidence-pack.md#stage-5-release-package) records the measurements.
 
 **What still needs a person.** The dashboard keeps scores and case IDs. The [review sheet](human-review.md) puts actual synthetic replies next to their source links so a reviewer can spot a missing exception even when the automated score is perfect. The [release checklist](release-checklist.md) leaves that decision and the intended-host smoke test open. No public deployment or scheduled backup job was started.
+
+## SaaS — Regional pricing and business signup
+
+**17 December 2026 · GPT-6.3 Astra · Extra High** (builder-supplied project label)
+
+**The problem.** A business owner used to land on a staff sign-in page. They needed to see how answers work, compare prices in their currency and try the product without being given access to an existing business.
+
+**What changed.** The [home page](../frontend/components/Landing.tsx) shows a fictional returns example with an openable source. The first message replaces it with real chat for the default business. The normal citation, handoff and confirmed follow-up rules apply. Staff can still sign in on the home page or use `/login/`. The Workspace menu takes admins to sources and operators to cases, leads and evaluations.
+
+**Why one price list.** The landing page and [signup form](../frontend/app/signup/page.tsx) both ask the [same server](../backend/app/pricing.py) for rates. India is the default. A visitor can switch to the US, UK or Europe. Only the selected region is remembered in browser storage. The price card carries the region and plan to signup. These are example monthly prices. All three plans have the same pilot access, and there is no payment step or paid runtime service.
+
+**Why separate databases.** Signing up creates a new business. A private directory remembers which database belongs to each account. That keeps another business's FAQs, chats, leads and evaluations out of the new workspace. The server hashes the password with Argon2id and saves the directory entry, administrator and first session together. If the session cannot be created, the signup rolls back. The public widget ID tells the server where a conversation belongs. Staff still need a valid session and the right role.
+
+**Example.** Choose United Kingdom and Starter Growth. The card shows £24 per month and signup keeps both choices. The new admin lands on an empty Sources page. Publish a shop FAQ, then select **Open your live widget**. A second business with no matching evidence must hand the question to a person. It cannot quote the first shop's FAQ. See [workspace setup](deployment.md#business-workspaces) to add an operator and [backup instructions](deployment.md#backup-and-rollback) to protect the account directory and every database.
+
+**How we checked it.** All 62 existing checks and 10 new checks passed. We tried every region, rejected invalid or duplicate accounts and checked that two simultaneous attempts created only one account. A mobile test caught pricing cards stretching past the screen. We corrected the layout and checked it at eight screen widths. We also made the staff shortcuts wait for sign-in so a click cannot interrupt the route to the inbox. After restarting the app, we sent a case through one business's embedded widget. Only its operator saw it. The [evidence pack](evidence-pack.md#saas-verification) records the run and remaining pilot limits.

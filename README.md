@@ -6,7 +6,7 @@ CiteHandoff AI answers customer questions with quotes from approved business doc
 
 ## Architecture and guardrails
 
-One [FastAPI process](backend/app/main.py) serves the [Next.js static export](frontend/) and `/api/v1` on the same origin. Each business gets its own instance and SQLite database. The default selector uses MiniLM scores and word overlap. Optional local Qwen3-1.7B can select passage IDs or suggest opening a form. No hosted model key is required.
+One [FastAPI process](backend/app/main.py) serves the [Next.js static export](frontend/) and `/api/v1` on the same origin. Each business has its own SQLite database. A private account directory routes sign-ins to the right business. The default selector uses MiniLM scores and word overlap. Optional local Qwen3-1.7B can select passage IDs or suggest opening a form. No hosted model key is required.
 
 | Step | How it works |
 | --- | --- |
@@ -42,9 +42,24 @@ Stay in `backend`. Create the two accounts once per fresh database. Enter a diff
 
 For later starts, run only the last command from `backend`. Rebuild the frontend after UI changes and restart FastAPI.
 
+### Try the business signup flow
+
+Open the [landing page](http://127.0.0.1:8000/). The illustrated chat starts with a fictional example. Sending a question starts a real conversation with the default business. Use synthetic details when testing.
+
+Choose a region under **Pricing** and pick a plan, or [sign up](http://127.0.0.1:8000/signup/) directly for Free Pilot. The [local price list](backend/app/pricing.py) uses illustrative monthly rates. Every plan is free during the pilot. Selecting a plan records a preference without taking payment or restricting features.
+
+| Region | Free Pilot | Starter Growth | Pro Scale |
+| --- | ---: | ---: | ---: |
+| India · INR (default) | ₹0 | ₹1,499 | ₹4,999 |
+| United States · USD | $0 | $29 | $99 |
+| United Kingdom · GBP | £0 | £24 | £79 |
+| Europe · EUR | €0 | €29 | €89 |
+
+Signup opens **Sources** in a new, empty workspace. Publish an FAQ and choose **Open your live widget** to chat with that business. See [business workspaces](docs/deployment.md#business-workspaces) to add its operator, embed the widget and protect its data. Existing staff can [sign in](http://127.0.0.1:8000/login/) with their usual credentials.
+
 ### Try one answer and one handoff
 
-1. On a fresh test database, [sign in](http://127.0.0.1:8000/) as `owner`. Add an FAQ titled **Plans** with question **Atlas monthly price** and answer **The Atlas plan costs $30 per month.** Preview and publish it.
+1. On a fresh test database, [sign in](http://127.0.0.1:8000/login/) as `owner`. Add an FAQ titled **Plans** with question **Atlas monthly price** and answer **The Atlas plan costs $30 per month.** Preview and publish it.
 2. Open the [widget](http://127.0.0.1:8000/widget/) and ask “What is the monthly price of the Atlas plan?” Open citation 1 to check the quote.
 3. Ask “What is the annual price of the Atlas plan?” Only a monthly rate is available. Expect a case reference.
 4. Sign in as `reviewer` in another browser session. [Inspect and claim the case](http://127.0.0.1:8000/operator/handoffs/), then resolve it with a note. Use **Request follow-up** in the widget with synthetic details. Cancel once, then confirm once and check the [lead inbox](http://127.0.0.1:8000/operator/leads/).
@@ -58,7 +73,7 @@ Prepare [Chromium and the local Qwen files](docs/deployment.md#optional-qwen-and
 .\backend\.venv\Scripts\python.exe -m pytest -c backend/pyproject.toml tests -v
 ```
 
-The [62 checks](docs/evidence-pack.md#stage-4-repair-verification) include an evaluation test that runs the 39 frozen examples. The [walkthrough](docs/walkthrough.md) explains the decisions behind each stage.
+The suite combines the [62 baseline checks](docs/evidence-pack.md#stage-4-repair-verification) with [10 SaaS checks](docs/evidence-pack.md#saas-verification). The 39 frozen examples run inside M5. The [walkthrough](docs/walkthrough.md) explains the decisions behind each stage.
 
 ## Zero-fee deployment
 

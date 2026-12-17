@@ -81,6 +81,7 @@ class Settings:
     db_path: Path = field(
         default_factory=lambda: Path(os.getenv("CITEHANDOFF_DB", BACKEND / "data/citehandoff.db"))
     )
+    workspace_id: str | None = None
     web_root: Path = BACKEND.parent / "frontend/out"
     session_lifetime: timedelta = timedelta(hours=8)
     visitor_lifetime: timedelta = timedelta(hours=1)

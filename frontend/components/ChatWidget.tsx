@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Headphones, MailPlus, MessagesSquare, RotateCcw } from "lucide-react";
+import { ArrowUp, ArrowUpRight, FileText, Headphones, MailPlus, MessagesSquare, RotateCcw, Sparkles, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { api, ApiError, describe } from "@/lib/api";
 import { redactContacts } from "@/lib/contacts";
@@ -13,7 +13,30 @@ type Exchange = Request & { result: Turn };
 const ESCALATE = "Talk to a person";
 const subscribe = () => () => {};
 
-export default function ChatWidget() {
+function SampleExchange() {
+  const policy = useRef<HTMLDialogElement>(null);
+  const quote = "You can return unused items within 30 days of delivery for a full refund.";
+  return (
+    <div className="sample">
+      <div className="bubble outgoing">What’s your return policy?</div>
+      <div className="bubble">
+        {quote} <button className="reference" aria-label="View sample citation 1" onClick={() => policy.current?.showModal()}>1</button>
+        <button className="sample-source" onClick={() => policy.current?.showModal()}>
+          <FileText size={15}/> Returns policy <ArrowUpRight size={14}/>
+        </button>
+      </div>
+      <dialog className="citation-panel" ref={policy} aria-label="Example source">
+        <div className="panel-heading"><b>Returns policy · Sample source</b>
+          <button aria-label="Close example" onClick={() => policy.current?.close()}><X size={18}/></button>
+        </div>
+        <blockquote>{quote}</blockquote>
+        <p>This fictional store illustrates a citation. Live chat uses the published sources for this site.</p>
+      </dialog>
+    </div>
+  );
+}
+
+export default function ChatWidget({ showcase = false }: { showcase?: boolean }) {
   // A static export can appear before React is listening for the first keystroke.
   const ready = useSyncExternalStore(subscribe, () => true, () => false);
   const [history, setHistory] = useState<Exchange[]>([]);
@@ -31,11 +54,15 @@ export default function ChatWidget() {
   useEffect(() => {
     const log = timeline.current!;
     log.scrollTop = log.scrollHeight;
-    if (ready && !pending) input.current?.focus();
-  }, [ready, pending, history, failure]);
+    if (ready && !pending && (!showcase || history.length)) input.current?.focus({preventScroll:true});
+  }, [ready, pending, history, failure, showcase]);
 
   async function conversation() {
-    visitor.current ??= await api<Visitor>("/conversations", {method:"POST", body:"{}"}, "");
+    const workspace = showcase ? null : new URLSearchParams(window.location.search).get("workspace");
+    visitor.current ??= await api<Visitor>("/conversations", {
+      method:"POST", body:"{}",
+      headers:workspace === null ? {} : {"X-CiteHandoff-Workspace":workspace},
+    }, "");
     return visitor.current;
   }
 
@@ -81,17 +108,20 @@ export default function ChatWidget() {
     setMessage("");
   }
 
+  const sample = showcase && !history.length && !pending;
+  const Frame = showcase ? "section" : "main";
   return (
-    <main className="chat-widget">
+    <Frame className={showcase ? "chat-widget showcase" : "chat-widget"} aria-label="Support chat">
       <header>
-        <div className="chat-symbol"><MessagesSquare size={21} /></div>
-        <h1>Support chat</h1>
+        <div className="chat-symbol">{showcase ? <Sparkles size={21}/> : <MessagesSquare size={21} />}</div>
+        {showcase ? <div className="assistant-title"><strong>Support assistant</strong>
+          <small><i/>{sample ? "Example chat" : "Live chat"}</small></div> : <h1>Support chat</h1>}
         <button className="quiet" disabled={!ready || !!pending} onClick={() => send({
           message:ESCALATE, request_id:crypto.randomUUID(),
         })}><Headphones size={16} /> {ESCALATE}</button>
       </header>
       <div className="timeline" role="log" aria-label="Messages" ref={timeline}>
-        <div className="bubble">Hi! What can I help you with? I’ll link the sources I use.</div>
+        {sample ? <SampleExchange/> : <div className="bubble">Hi! What can I help you with? I’ll link the sources I use.</div>}
         {history.map(({message, result}) => (
           <div key={result.turn_id} className="exchange">
             <div className="bubble outgoing">{message}</div>
@@ -115,18 +145,18 @@ export default function ChatWidget() {
         </div>}
       </div>
       <footer>
-        <button type="button" className="follow-up" disabled={!ready || !!pending} onClick={() => setFollowUp(true)}>
+        {!sample && <button type="button" className="follow-up" disabled={!ready || !!pending} onClick={() => setFollowUp(true)}>
           <MailPlus size={15} /> Request follow-up
-        </button>
+        </button>}
         <form onSubmit={submit}>
           <input aria-label="Your question" placeholder="Ask a question…" maxLength={2000}
             ref={input} value={message} onChange={(event) => setMessage(event.target.value)} disabled={!ready || !!pending} />
           <button aria-label="Send message" disabled={!message.trim() || !!pending}><ArrowUp size={21}/></button>
         </form>
-        <p>Powered by CiteHandoff AI</p>
+        {!showcase && <p>Powered by CiteHandoff AI</p>}
       </footer>
       {source && <CitationPanel {...source} close={() => setSource(null)} />}
       {followUp && <LeadConfirmation conversation={conversation} close={() => setFollowUp(false)} restart={restart} />}
-    </main>
+    </Frame>
   );
 }

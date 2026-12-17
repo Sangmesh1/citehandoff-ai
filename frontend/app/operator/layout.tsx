@@ -14,8 +14,8 @@ export default function OperatorLayout({ children }: { children: ReactNode }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (staff?.role !== "operator") router.replace("/");
-  }, [staff, router]);
+    if (staff?.role !== "operator") router.replace(`/login/?next=${encodeURIComponent(path)}`);
+  }, [staff, router, path]);
 
   async function logout() {
     try {

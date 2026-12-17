@@ -32,6 +32,24 @@ Place this line on the test page. For public use, replace the script origin with
 <script defer src="http://127.0.0.1:8000/embed.js"></script>
 ```
 
+## Business workspaces
+
+The default business uses `CITEHANDOFF_DB`. The landing page's live chat and the script above use that business. Public signup creates a separate database for each new business. Publish an FAQ on **Sources**, copy the workspace ID and check **Open your live widget** before embedding. Replace `WORKSPACE_ID` with that 32-character ID in both examples below.
+
+```html
+<script defer src="http://127.0.0.1:8000/embed.js" data-workspace="WORKSPACE_ID"></script>
+```
+
+To add an operator, run this from `backend` with the original `CITEHANDOFF_DB` setting, an unused username and a unique password when prompted.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.cli create-staff reviewer2 --role operator --workspace WORKSPACE_ID
+```
+
+Sign in at `/login/` as the operator and check a synthetic handoff from that widget. The workspace ID is public. The server checks staff tokens and roles separately. The time zone, business hours, embedding allowlist and local inference capacity are shared across this installation. The pricing region only selects currency and rates.
+
+Before opening registration to the public, review disk capacity, signup throttling, allowed origins and the handling of account email addresses. The pilot validates email format only. It has no email ownership check, self-service password reset or billing.
+
 ## Optional Qwen and full tests
 
 From the repository root on Windows, run `.\backend\.venv\Scripts\python.exe -m playwright install chromium`. Follow [local passage selection](walkthrough.md#local-passage-selection) for the pinned llama.cpp CPU build and Qwen3-1.7B Q4_K_M weights. The suite starts and stops its own server if the port is unset. Set `CITEHANDOFF_LLAMA_SERVER` for a non-default executable path. To serve with Qwen, start the documented server separately, set `CITEHANDOFF_QWEN_PORT` to its port and restart FastAPI. Keep it private.
@@ -57,6 +75,8 @@ cd backend
 5. **Avoid domain fees.** For an eligible public IP, use the [Let's Encrypt Certbot IP guide](https://letsencrypt.org/2026/03/11/shorter-certs-certbot) with the `shortlived` profile. Serve the challenge from the proxy, configure its certificate paths, automate renewal and reload the proxy after renewal. [IP certificates last 160 hours](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability.html). Verify renewal and a trusted HTTPS connection before accepting visitors. If any requirement fails, keep the pilot local.
 
 ## Backup and rollback
+
+**Registered businesses need a complete backup.** The CLI below snapshots one database. For a multi-business installation, stop the service and other writers, then take an encrypted, off-host copy of `CITEHANDOFF_DB` and its entire adjacent `<database filename>.workspaces/` folder together, including any SQLite sidecar files. By default, `citehandoff.db.workspaces/directory.db` holds usernames, emails and plan selections. Each `<workspace_id>.db` holds that business's staff and support records. Keep the folder private and preserve its name relative to the database. Rehearse recovery to a fresh location, sign into two different businesses and confirm each can see only its own sources and cases before resuming service.
 
 Generate a Fernet key once and inject it through the server environment. The [local rehearsal](walkthrough.md#back-up-and-restore) includes a disposable-key example. A lost key makes encrypted snapshots unusable. Keep the current key for recovery.
 
